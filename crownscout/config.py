@@ -1,0 +1,55 @@
+"""Scoring config: packaged defaults deep-merged with an optional override file."""
+
+from __future__ import annotations
+
+import copy
+import os
+import tomllib
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+ENV_VAR = "CROWNSCOUT_SCORING"
+
+FACTOR_TYPES = {"softwood", "species", "canopy", "cut_edge", "slope", "water"}
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def load_default() -> dict[str, Any]:
+    text = resources.files("crownscout").joinpath("scoring_default.toml").read_text()
+    return tomllib.loads(text)
+
+
+def load(path: str | os.PathLike | None = None) -> tuple[dict[str, Any], str | None]:
+    """Return (config, override_path). `path` wins over the env var."""
+    cfg = load_default()
+    src = str(path) if path else os.environ.get(ENV_VAR) or None
+    if src:
+        with open(Path(src).expanduser(), "rb") as f:
+            cfg = _deep_merge(cfg, tomllib.load(f))
+    validate(cfg)
+    return cfg, src
+
+
+def validate(cfg: dict) -> None:
+    for sp in ("deer", "bear"):
+        factors = cfg.get(sp, {}).get("factors", {})
+        if not factors:
+            raise ValueError(f"[{sp}.factors] is empty")
+        for name, f in factors.items():
+            t = f.get("type")
+            if t not in FACTOR_TYPES:
+                raise ValueError(f"{sp}.factors.{name}: unknown type {t!r}")
+            if float(f.get("weight", 0)) < 0:
+                raise ValueError(f"{sp}.factors.{name}: negative weight")
+        if sum(float(f.get("weight", 0)) for f in factors.values()) <= 0:
+            raise ValueError(f"[{sp}.factors] weights sum to zero")

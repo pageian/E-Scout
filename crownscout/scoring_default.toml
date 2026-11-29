@@ -1,0 +1,144 @@
+# crownscout scoring config (defaults).
+#
+# Override any value by pointing CROWNSCOUT_SCORING (or --scoring) at another
+# TOML file. Override files are deep-merged over this one, so they only need
+# the keys you want to change.
+#
+# Each species has rule thresholds plus a table of factors. Every factor maps a
+# map cell to a value in [0, 1]; the species score is
+#   100 * sum(weight * value) / sum(weight)
+# Factor `type` picks the formula; the other keys are that formula's params.
+#
+# Factor types:
+#   softwood  stand softwood fraction (forest inventory SPECIES)
+#   species   stand fraction of the listed species codes, full value at `full_at`
+#   canopy    fraction of LiDAR canopy above `height_m`; trapezoid
+#             (0 at zero_below, 1 from full_from to full_to, 0 at zero_above)
+#   cut_edge  distance to a Hansen loss patch aged min_age..max_age years:
+#             1 within near_m, 0 beyond far_m; cells inside the cut get inside_value
+#   slope     1 at or below good_deg, 0 at or above bad_deg
+#   water     distance to water (NSHN): 1 within near_m, 0 beyond far_m
+#
+# These weights are a first draft, not field-validated. Tune them.
+
+[meta]
+version = 1
+
+[grid]
+resolution_m = 5        # analysis cell size
+buffer_m = 2000         # area beyond the Crown cluster included for distances
+
+[cluster]
+search_radius_m = 4000  # cluster is clipped to this radius around --point
+gap_m = 50              # parcels closer than this are treated as one block
+snap_m = 500            # if --point is off Crown land, snap to a parcel this close
+
+[access]
+# Road classes from NSRN ROADCLASS. Used when no access selectors are given.
+default_exclude_classes = ["TK", "DR"]   # tracks, driveways
+connect_tolerance_m = 5                  # for growing a selected road along connected segments
+
+[haul]
+# "Flat-equivalent" haul distance: walking cost per metre is 1 on ground at or
+# below flat_slope_deg, plus slope_penalty_per_deg for each degree above it.
+flat_slope_deg = 6
+slope_penalty_per_deg = 0.25
+
+[cuts]
+hansen_version = "GFC-2024-v1.12"
+latest_loss_year = 2024   # loss-year band value 24 == 2024; cut age is measured from here
+
+[deer]
+tier1_min_score = 55
+tier1_max_access_m = 500
+tier2_min_score = 70
+tier2_min_access_m = 1500
+between_min_score = 55    # spots between 500 m and 1.5 km need at least this
+top_n = 5
+min_separation_m = 350
+
+[deer.factors.softwood_cover]
+type = "softwood"
+weight = 20
+
+[deer.factors.mast]
+type = "species"
+species = ["RO", "BE"]
+full_at = 0.3
+weight = 10
+
+[deer.factors.canopy]
+type = "canopy"
+height_m = 2
+zero_below = 0.1
+full_from = 0.4
+full_to = 0.85
+zero_above = 1.01
+weight = 10
+
+[deer.factors.cut_edge]
+type = "cut_edge"
+min_age = 3
+max_age = 15
+near_m = 75
+far_m = 400
+inside_value = 0.6
+weight = 25
+
+[deer.factors.slope]
+type = "slope"
+good_deg = 15
+bad_deg = 30
+weight = 15
+
+[deer.factors.water]
+type = "water"
+near_m = 200
+far_m = 800
+weight = 20
+
+[bear]
+max_haul_m = 800          # hard cutoff, flat-equivalent metres from access
+min_score = 0
+top_n = 5
+min_separation_m = 350
+
+[bear.factors.mast]
+type = "species"
+species = ["RO", "BE"]
+full_at = 0.3
+weight = 25
+
+[bear.factors.berry_cuts]
+type = "cut_edge"
+min_age = 3
+max_age = 12
+near_m = 0
+far_m = 200
+inside_value = 1.0
+weight = 20
+
+[bear.factors.dense_cover]
+type = "canopy"
+height_m = 2
+zero_below = 0.3
+full_from = 0.7
+full_to = 1.0
+zero_above = 1.01
+weight = 15
+
+[bear.factors.softwood_cover]
+type = "softwood"
+weight = 10
+
+[bear.factors.water]
+type = "water"
+near_m = 150
+far_m = 600
+weight = 20
+
+[bear.factors.slope]
+type = "slope"
+good_deg = 12
+bad_deg = 30
+weight = 10

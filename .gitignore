@@ -1,0 +1,16 @@
+# downloaded / generated data
+data/
+rast/
+dl/
+cache/
+runs/
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+build/
+dist/

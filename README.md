@@ -1,1 +1,95 @@
-# E-Scout
+# E-Scout / crownscout
+
+Deer and bear habitat scouting for Nova Scotia Crown land, built from free
+provincial GIS data. Give it a point; it finds the surrounding block of Crown
+parcels, pulls the layers, scores the ground for deer and bear, and writes a
+run directory with ranked spots, rasters and a map.
+
+Roadmap and design discussion live in the GitHub issues (#1 pipeline, #2 run
+format, #3 backend, #4 Flutter client).
+
+## Install
+
+Python 3.11+.
+
+```bash
+pip install -r requirements.txt
+pip install -e .
+```
+
+## Run
+
+```bash
+crownscout run --point 44.874363,-64.212509 \
+    --access-road-near 44.874363,-64.212509 \
+    --only-access route:14
+```
+
+| option | meaning |
+|---|---|
+| `--point LAT,LON` | a point on (or within 500 m of) Crown land |
+| `--access-road-near LAT,LON` | the road nearest this point counts as access, grown along connected segments of the same class/name. Repeatable. |
+| `--only-access SEL` | access selector, repeatable: `near:LAT,LON`, `route:N` (numbered highway), `class:XX` (NSRN road class, e.g. `DW` dry-weather resource road) |
+| `--scoring FILE` | scoring override TOML (else `$CROWNSCOUT_SCORING`) |
+| `--cache-dir DIR` | shared download cache (else `$CROWNSCOUT_CACHE`, else `./cache`) |
+| `--out DIR` | where run directories go (default `./runs`) |
+| `--run-id NAME` | run directory name (default timestamp + point) |
+| `--refresh` | re-fetch NS vector layers instead of using cached copies |
+| `--no-map` | skip `map.html` |
+
+If no access option is given, every NSRN road except tracks and driveways counts as access.
+
+Output format: [docs/run-format.md](docs/run-format.md). Open `runs/<id>/map.html` in a browser for a quick look.
+
+The first run in an area downloads LiDAR: roughly 200–250 MB per 1:10k map sheet per product (DEM and CHM).
+Later runs in the same area reuse the cache.
+
+## Data sources
+
+| layer | source |
+|---|---|
+| Crown Land parcels | NS open data, Socrata dataset `3nka-59nz` (data.novascotia.ca) |
+| Roads (NSRN roads + highways) | `nsgiwa.novascotia.ca` ArcGIS, `TRNS/TRNS_NSRN_Roads_UT83` layers 7, 6 |
+| Forest inventory stands | `nsgiwa.novascotia.ca`, `FOR/FOR_Forest_UT83` layer 0 |
+| Water (lines + lakes/swamps) | `nsgiwa.novascotia.ca`, `WTR/WTR_NSHN_UT83` layers 11, 16 |
+| LiDAR tile index | `nsgiwa.novascotia.ca`, `ELEV/ELEV_LIDAR_ELEVATION_UT83` layer 3 |
+| LiDAR DEM + CHM (2018, 1 m) | NSGI DDS `WSF_DDS/DDS.svc/DownloadFileByReference` (dataset 100 = DEM, 98 = CHM) |
+| Cut years | Hansen Global Forest Change v1.12 loss year (2001–2024), Google Cloud Storage |
+
+## Scoring
+
+Scoring lives in config, not code: [`crownscout/scoring_default.toml`](crownscout/scoring_default.toml).
+Point `CROWNSCOUT_SCORING` (or `--scoring`) at a TOML file to override any value;
+it is deep-merged over the defaults, so it only needs the keys you change. The
+merged config is saved in each run's manifest.
+
+Each species score is `100 × Σ(weight × factor) / Σ(weight)`, where each factor
+is 0–1 per 5 m cell. Factor types: stand softwood fraction, stand species
+fraction (mast: red oak, beech), LiDAR canopy cover, distance to recent cuts,
+slope, distance to water. **The default weights are a first draft and are not
+field-validated.**
+
+Rules (defaults):
+
+- **Deer tier 1:** score ≥ 55 within 500 m of access.
+- **Deer tier 2:** score ≥ 70 at least 1.5 km from access.
+- Spots between 500 m and 1.5 km (score ≥ 55) are labelled **between tiers**.
+- **Bear:** hard cutoff at 800 m of flat-equivalent haul from access. Haul distance is
+  walking distance where each degree of slope above 6° adds 0.25× cost per metre.
+- **Top 5 spots per species, at least 350 m apart**, inside the Crown cluster.
+
+Distances to access are straight-line for deer tiers and slope-weighted for bear haul.
+
+## Known caveats
+
+- **Forest inventory is old.** Species and crown closure are photo-interpreted, mostly from ~2012 imagery. Anything cut or regrown since is wrong in the inventory.
+- **LiDAR is from 2018.** Canopy height doesn't reflect harvests after 2018.
+- **Roads may miss new harvest roads.** The NS Road Network lags behind new resource roads, so real access can be closer than the tool thinks, which shifts tiers and bear haul.
+- Hansen loss is 30 m satellite detection. It catches clearcuts, often misses partial cuts and thinning.
+- Crown Land boundaries are approximate. Confirm on the ground and check current hunting regulations.
+
+## Tests
+
+```bash
+python -m pytest -q
+```
