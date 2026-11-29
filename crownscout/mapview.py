@@ -7,11 +7,13 @@ so the page opens straight from disk.
 from __future__ import annotations
 
 import json
+import warnings
 from pathlib import Path
 
 import numpy as np
 import rasterio
 from rasterio.enums import Resampling
+from rasterio.errors import NotGeoreferencedWarning
 from rasterio.warp import calculate_default_transform, reproject
 
 from .geo import WGS84, WORK_CRS, Grid
@@ -33,8 +35,10 @@ def _overlay(path: Path, score: np.ndarray, grid: Grid) -> list[list[float]]:
     reproject(score.astype("float32"), dst, src_transform=grid.transform, src_crs=WORK_CRS, src_nodata=np.nan,
               dst_transform=tr, dst_crs=WGS84, dst_nodata=np.nan, resampling=Resampling.bilinear)
     rgba = _colorize(dst)
-    with rasterio.open(path, "w", driver="PNG", width=w, height=h, count=4, dtype="uint8") as f:
-        f.write(rgba)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", NotGeoreferencedWarning)  # plain PNG, bounds go in map.html
+        with rasterio.open(path, "w", driver="PNG", width=w, height=h, count=4, dtype="uint8") as f:
+            f.write(rgba)
     path.with_suffix(".png.aux.xml").unlink(missing_ok=True)
     west, north = tr.c, tr.f
     east, south = west + tr.a * w, north + tr.e * h
