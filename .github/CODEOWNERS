@@ -1,0 +1,15 @@
+# Who must approve changes to what. Enforced by the `owner gate` check
+# (.github/scripts/owner_gate.py), which reads this file from the BASE branch.
+#
+# - A PR touching a path is fine if its author is an owner of that path, or an owner approved it.
+# - A path with no owner has no extra requirement.
+# - The last matching line wins, so put specific paths after general ones.
+# - Only the syntax owner_gate.py understands is allowed: @user owners, `*` and `?` within a
+#   segment, a leading / and a trailing /, and `\ ` for a space. Anything else fails the check.
+
+# Control files: whoever can edit these can widen their own access, so only @pageian owns them.
+/.github/ @pageian
+/scripts/ @pageian
+/CLAUDE.md @pageian
+/.claude/ @pageian
+/README.md @pageian

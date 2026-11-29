@@ -1,0 +1,53 @@
+name: Agent review
+
+# Runs the reviewer agent (scripts/agent-review) on a SELF-HOSTED runner, so the app
+# key and the Claude login stay on that machine and no hosted minutes are used.
+#
+# Trigger: add the `agent-review` label to a PR. Only people with triage access or
+# above can add labels; the reviewer additionally refuses any PR whose author is not
+# in FLI_REVIEW_AUTHORS, so a label on someone else's PR does nothing.
+#
+# Security, because this runs on a real machine:
+# - `pull_request_target` runs THIS file from the default branch, so a PR cannot edit
+#   the workflow that runs on the runner.
+# - No step checks out or executes PR code. The job runs the scripts from the runner's
+#   own dedicated clone (FLI_REVIEWER_HOME, set on the runner), updated from main, and the scripts read the
+#   PR only through the GitHub API as untrusted text.
+# - The label name is checked, and the repo is private with forking disabled.
+#
+# Queueing: every run drains ALL labeled PRs, one at a time, so which PR fired the
+# event does not matter. The concurrency group holds one running and one pending run;
+# a newer pending run replaces an older pending one, which is fine because the running
+# one re-reads the labels at the end. Never turn on cancel-in-progress here: it would
+# kill a review that is already posting.
+
+on:
+  pull_request_target:
+    types: [labeled]
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: agent-reviewer
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: Review labeled PRs
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'agent-review'
+    runs-on: [self-hosted, linux, agent-reviewer]
+    timeout-minutes: 120
+    steps:
+      - name: Update the reviewer clone and drain the queue
+        shell: bash
+        run: |
+          set -euo pipefail
+          # FLI_REVIEWER_HOME comes from the runner machine's own environment (the
+          # runner's .env file), not from GitHub: where the clone lives is that
+          # machine's business.
+          : "${FLI_REVIEWER_HOME:?set FLI_REVIEWER_HOME in the .env file of the runner (its install directory) to the reviewer clone path}"
+          git -C "$FLI_REVIEWER_HOME" fetch -q origin main
+          git -C "$FLI_REVIEWER_HOME" checkout -q main
+          git -C "$FLI_REVIEWER_HOME" merge -q --ff-only origin/main
+          "$FLI_REVIEWER_HOME/scripts/agent-review/drain-queue.sh"
