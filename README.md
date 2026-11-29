@@ -77,6 +77,8 @@ Rules (defaults):
 - **Bear:** hard cutoff at 800 m of flat-equivalent haul from access. Haul distance is
   walking distance where each degree of slope above 6° adds 0.25× cost per metre.
 - **Top 5 spots per species, at least 350 m apart**, inside the Crown cluster.
+- **Deer ordering:** tier 1 first, then between tiers, then tier 2; best score first within each tier
+  (`deer.rank = "tier_order"`, `deer.tier_order`). Set `deer.rank = "score"` to rank by score regardless of tier.
 
 Distances to access are straight-line for deer tiers and slope-weighted for bear haul.
 

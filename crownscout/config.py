@@ -41,6 +41,12 @@ def load(path: str | os.PathLike | None = None) -> tuple[dict[str, Any], str | N
 
 
 def validate(cfg: dict) -> None:
+    deer = cfg.get("deer", {})
+    if deer.get("rank", "tier_order") not in ("tier_order", "score"):
+        raise ValueError(f"deer.rank must be 'tier_order' or 'score', got {deer.get('rank')!r}")
+    order = deer.get("tier_order", ["tier1", "between", "tier2"])
+    if sorted(order) != sorted(set(order)) or not set(order) <= {"tier1", "between", "tier2"}:
+        raise ValueError(f"deer.tier_order must list tiers from tier1/between/tier2 once each, got {order!r}")
     for sp in ("deer", "bear"):
         factors = cfg.get(sp, {}).get("factors", {})
         if not factors:

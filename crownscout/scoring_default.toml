@@ -54,6 +54,12 @@ tier1_max_access_m = 500
 tier2_min_score = 70
 tier2_min_access_m = 1500
 between_min_score = 55    # spots between 500 m and 1.5 km need at least this
+# How the top_n deer spots are ordered:
+#   "tier_order"  fill from tiers in tier_order, best score first within each tier
+#   "score"       best score regardless of tier
+# Tiers left out of tier_order are never picked.
+rank = "tier_order"
+tier_order = ["tier1", "between", "tier2"]
 top_n = 5
 min_separation_m = 350
 

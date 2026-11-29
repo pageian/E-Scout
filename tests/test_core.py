@@ -73,6 +73,25 @@ def test_pick_spots_respects_separation():
             assert np.hypot(r0 - r1, c0 - c1) * g.res >= 350
 
 
+def test_pick_spots_seeded_keeps_order_and_separation():
+    g = Grid(0, 0, 1000, 1000, 10)
+    score = np.zeros(g.shape, dtype="float32")
+    score[10, 10], score[12, 12], score[80, 80] = 60, 95, 90
+    near = np.zeros(g.shape, bool); near[10, 10] = True
+    far = np.zeros(g.shape, bool); far[12, 12] = far[80, 80] = True
+    picks = pick_spots(score, near, g, 5, 350)
+    picks = pick_spots(score, far, g, 5, 350, chosen=picks)
+    # tier order wins over score; (12,12) is too close to the tier-1 pick
+    assert picks == [(10, 10), (80, 80)]
+
+
+def test_bad_rank_rejected(tmp_path):
+    f = tmp_path / "s.toml"
+    f.write_text('[deer]\nrank = "random"\n')
+    with pytest.raises(ValueError):
+        config.load(f)
+
+
 def test_parse_latlon_order():
     assert parse_latlon("44.874363,-64.212509") == (44.874363, -64.212509)
     with pytest.raises(ValueError):

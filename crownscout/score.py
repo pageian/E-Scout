@@ -29,14 +29,16 @@ def score_species(inp: Inputs, species: str, cfg: dict) -> SpeciesScore:
     return SpeciesScore(species, (100.0 * acc / total).astype("float32"), factors, weights)
 
 
-def pick_spots(score: np.ndarray, eligible: np.ndarray, grid: Grid, n: int, min_sep_m: float) -> list[tuple[int, int]]:
-    """Greedy: highest score first, skipping cells closer than min_sep_m to a chosen spot."""
+def pick_spots(score: np.ndarray, eligible: np.ndarray, grid: Grid, n: int, min_sep_m: float,
+               chosen: list[tuple[int, int]] | None = None) -> list[tuple[int, int]]:
+    """Greedy: highest score first, skipping cells closer than min_sep_m to a chosen spot.
+    `chosen` seeds already-picked spots (kept, and counted toward n)."""
+    chosen = list(chosen or [])
     idx = np.flatnonzero(eligible)
-    if idx.size == 0:
-        return []
+    if idx.size == 0 or len(chosen) >= n:
+        return chosen
     order = idx[np.argsort(-score.ravel()[idx], kind="stable")]
     rows, cols = np.unravel_index(order, score.shape)
-    chosen: list[tuple[int, int]] = []
     min_cells2 = (min_sep_m / grid.res) ** 2
     for r, c in zip(rows, cols):
         if all((r - r0) ** 2 + (c - c0) ** 2 >= min_cells2 for r0, c0 in chosen):
@@ -44,6 +46,9 @@ def pick_spots(score: np.ndarray, eligible: np.ndarray, grid: Grid, n: int, min_
             if len(chosen) == n:
                 break
     return chosen
+
+
+TIERS = ("tier1", "between", "tier2")
 
 
 def deer_tiers(score: np.ndarray, dist: np.ndarray, rules: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -81,8 +86,17 @@ def _spot_record(inp: Inputs, ss: SpeciesScore, r: int, c: int, sid: str) -> dic
 
 def deer_spots(inp: Inputs, ss: SpeciesScore, rules: dict) -> list[dict]:
     t1, t2, between = deer_tiers(ss.score, inp.access_dist, rules)
-    eligible = inp.cluster_mask & (t1 | t2 | between)
-    picks = pick_spots(ss.score, eligible, inp.grid, int(rules["top_n"]), float(rules["min_separation_m"]))
+    masks = {"tier1": t1, "between": between, "tier2": t2}
+    n, sep = int(rules["top_n"]), float(rules["min_separation_m"])
+    rank = rules.get("rank", "tier_order")
+    if rank == "score":
+        picks = pick_spots(ss.score, inp.cluster_mask & (t1 | t2 | between), inp.grid, n, sep)
+    elif rank == "tier_order":
+        picks: list[tuple[int, int]] = []
+        for tier in rules.get("tier_order", list(TIERS)):
+            picks = pick_spots(ss.score, inp.cluster_mask & masks[tier], inp.grid, n, sep, chosen=picks)
+    else:  # validated in config.py
+        raise ValueError(rank)
     out = []
     for i, (r, c) in enumerate(picks, 1):
         rec = _spot_record(inp, ss, r, c, f"D{i}")
