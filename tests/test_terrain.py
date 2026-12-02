@@ -1,7 +1,5 @@
 """Terrain features on synthetic DEMs: each test builds ground where the answer is obvious."""
 
-import dataclasses
-
 import numpy as np
 import pytest
 from shapely.geometry import box
@@ -108,18 +106,43 @@ def test_draw_head_is_for_hollows_and_point_for_noses_with_real_tpi():
 
 def test_saddle_found_on_a_saddle_surface_not_on_a_bowl():
     x, y = centred()
-    sad = (0.0004 * (x**2 - y**2)).astype("float32")
-    bowl = (0.0004 * (x**2 + y**2)).astype("float32")
-    assert terrain.saddle(sad, slope_of(sad), RES, saddle_max_deg=7)[100, 100]
-    assert not terrain.saddle(bowl, slope_of(bowl), RES, saddle_max_deg=7)[100, 100]
-    assert not terrain.saddle(np.zeros((60, 60), "float32"), np.zeros((60, 60), "float32"), RES, 7).any()   # flat: none
+    sad = (0.002 * (x**2 - y**2)).astype("float32")
+    bowl = (0.002 * (x**2 + y**2)).astype("float32")
+    k = funnel_params()["saddle_min_curvature"]
+    assert terrain.saddle(sad, slope_of(sad), RES, 7, k)[100, 100]
+    assert not terrain.saddle(bowl, slope_of(bowl), RES, 7, k)[100, 100]
+    assert not terrain.saddle(np.zeros((60, 60), "float32"), np.zeros((60, 60), "float32"), RES, 7, k).any()   # flat: none
+
+
+def test_gentle_convex_concave_hillside_is_not_a_saddle():
+    """A tilted hillside, slightly convex across and slightly concave along the fall line, has a negative
+    Hessian determinant everywhere. That is not a col, and flagging it made ~half of all gentle ground a saddle."""
+    x, y = centred()
+    k = funnel_params()["saddle_min_curvature"]
+    hill = (0.08 * x + 0.0003 * (x**2 - y**2)).astype("float32")          # curvatures +-6e-4, under the 2e-3 floor
+    s = slope_of(hill)
+    gentle = s < 7
+    assert gentle.sum() > 1000
+    assert not terrain.saddle(hill, s, RES, 7, k).any()
+    # the old determinant-only test would have flagged this ground
+    gy, gx = np.gradient(hill, RES)
+    gyy, _ = np.gradient(gy, RES)
+    _, gxx = np.gradient(gx, RES)
+    assert ((gxx * gyy) < 0)[gentle].mean() > 0.9
+
+
+def test_saddle_needs_curvature_in_both_directions():
+    x, y = centred()
+    k = funnel_params()["saddle_min_curvature"]
+    ridge_only = (0.002 * x**2).astype("float32")                       # curves one way only
+    assert not terrain.saddle(ridge_only, slope_of(ridge_only), RES, 7, k).any()
 
 
 def test_saddle_requires_gentle_ground():
     x, y = centred()
     sad = (0.02 * (x**2 - y**2)).astype("float32")      # very steep away from the centre
     s = slope_of(sad)
-    m = terrain.saddle(sad, s, RES, saddle_max_deg=7)
+    m = terrain.saddle(sad, s, RES, 7, funnel_params()["saddle_min_curvature"])
     assert not m[100, 30] and not m[30, 100]
 
 
@@ -170,6 +193,7 @@ def test_funnel_weights_come_from_config():
     half = terrain.funnel(dem, slope_of(dem), np.zeros(dem.shape, bool), RES, {**p, "w_rim": 0.0, "w_draw_head": 0, "w_point": 0,
                                                                               "w_bench": 0, "w_saddle": 0, "w_pinch": 0})
     assert base.max() > 0 and half.max() == 0
+    assert base[100, 95] > 0 and base[100, 20] == 0       # the rim below the scarp scores; far flat ground does not
 
 
 def test_factor_dispatch_returns_a_unit_range_raster_and_uses_only_water_polygons():

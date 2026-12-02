@@ -20,7 +20,7 @@ FACTOR_PARAMS: dict[str, tuple[str, ...]] = {
     "slope": ("good_deg", "bad_deg"),
     "water": ("near_m", "far_m"),
     "funnel": ("steep_deg", "rim_max_deg", "rim_dist_m", "tpi_radius_m", "draw_tpi", "point_tpi",
-               "bench_max_deg", "bench_context_deg", "saddle_max_deg", "pinch_dist_m", "pinch_min_ha",
+               "bench_max_deg", "bench_context_deg", "saddle_max_deg", "saddle_min_curvature", "pinch_dist_m", "pinch_min_ha",
                "w_saddle", "w_bench", "w_draw_head", "w_point", "w_rim", "w_pinch"),
 }
 FACTOR_TYPES = set(FACTOR_PARAMS)

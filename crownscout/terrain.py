@@ -9,7 +9,8 @@ Funnel parts (each a boolean mask, combined by `funnel`):
   draw_head  a rim that sits in a hollow (TPI < draw_tpi): the top of a draw, where deer cross
   point      a rim that sits on a nose (TPI > point_tpi)
   bench      a flat shelf (slope < bench_max_deg) in steep surroundings (mean slope >= bench_context_deg)
-  saddle     low ground between two highs (negative Hessian determinant) that is gentle (slope < saddle_max_deg)
+  saddle     a col: gentle ground (slope < saddle_max_deg) curving up one way and down the other, both by
+             at least saddle_min_curvature
   pinch      dry ground within pinch_dist_m of two separate water bodies of at least pinch_min_ha
 """
 
@@ -56,18 +57,26 @@ def bench(slope_deg: np.ndarray, res: float, bench_max_deg: float, context_deg: 
     return (s < bench_max_deg) & (ctx >= context_deg)
 
 
-def saddle(dem: np.ndarray, slope_deg: np.ndarray, res: float, saddle_max_deg: float, smooth_m: float = 15.0) -> np.ndarray:
-    """Cells whose smoothed surface curves up in one direction and down in the other (Hessian det < 0)
-    on gentle ground. Smoothing keeps LiDAR micro-relief from making every cell a saddle."""
+def saddle(dem: np.ndarray, slope_deg: np.ndarray, res: float, saddle_max_deg: float,
+           min_curvature: float, smooth_m: float = 15.0) -> np.ndarray:
+    """A col: gentle ground where the smoothed surface curves up in one direction and down in the other,
+    both by at least `min_curvature` (1/m, the principal curvatures of the surface).
+
+    Requiring real curvature in *both* directions matters. Any gentle hillside that is slightly convex
+    across and slightly concave along the fall line has a negative Hessian determinant, so a bare
+    "determinant < 0" test flags most gentle ground (23% of all cells on a real 2 km DEM, 54% of the
+    gentle ground). With min_curvature = 2e-3 (about 1 m of relief over 30 m) it flags ~1.5%.
+    Smoothing keeps LiDAR micro-relief from making every cell a saddle."""
     d = gaussian_filter(fill_nan(dem).astype("float64"), sigma=smooth_m / res, mode="nearest")
     gy, gx = np.gradient(d, res)
     gyy, gyx = np.gradient(gy, res)
     gxy, gxx = np.gradient(gx, res)
+    trace = gxx + gyy
     det = gxx * gyy - ((gxy + gyx) / 2.0) ** 2
-    # ignore numerically flat ground: need real curvature, scaled to what 1 m of relief over 100 m gives
-    min_curv = 1.0 / (100.0 * 100.0) * 0.05
+    disc = np.sqrt(np.maximum((trace / 2.0) ** 2 - det, 0.0))
+    k_max, k_min = trace / 2.0 + disc, trace / 2.0 - disc
     s = np.nan_to_num(slope_deg, nan=90.0)
-    return (det < -(min_curv**2)) & (s < saddle_max_deg)
+    return (k_max > min_curvature) & (k_min < -min_curvature) & (s < saddle_max_deg)
 
 
 def pinch(water_poly_mask: np.ndarray, res: float, dist_m: float, min_ha: float) -> np.ndarray:
@@ -98,7 +107,7 @@ def funnel(dem: np.ndarray, slope_deg: np.ndarray, water_poly_mask: np.ndarray, 
         "w_draw_head": r & (t < float(p["draw_tpi"])),
         "w_point": r & (t > float(p["point_tpi"])),
         "w_bench": bench(slope_deg, res, float(p["bench_max_deg"]), float(p["bench_context_deg"])),
-        "w_saddle": saddle(dem, slope_deg, res, float(p["saddle_max_deg"])),
+        "w_saddle": saddle(dem, slope_deg, res, float(p["saddle_max_deg"]), float(p["saddle_min_curvature"])),
         "w_pinch": pinch(water_poly_mask, res, float(p["pinch_dist_m"]), float(p["pinch_min_ha"])),
     }
     out = np.zeros(dem.shape, dtype="float32")
