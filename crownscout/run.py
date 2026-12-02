@@ -197,7 +197,7 @@ def run(a: RunArgs, log=print) -> Path:
         "access": acc_report,
         "grid": {"crs": WORK_CRS, "resolution_m": grid.res, "bounds": grid.bounds, "width": grid.width, "height": grid.height,
                  "bbox_wgs84": grid.bbox_lonlat()},
-        "lidar": {"requested_year": int(cfg["lidar"]["year"]) or None, "acquisitions": lidar_used},
+        "lidar": {"requested_year": int(cfg["lidar"]["year"]) or None, **lidar_used},
         "scoring": {"override_file": scoring_src, "config": cfg},
         "sources": cache.used,
         "cache_root": str(cache.root),

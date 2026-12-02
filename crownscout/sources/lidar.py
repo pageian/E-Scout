@@ -54,12 +54,15 @@ def available(cache: Cache, grid: Grid) -> dict[str, dict[str, dict[int, int]]]:
     return out
 
 
-def plan(cache: Cache, grid: Grid, year: int = 0) -> list[tuple[str, int, int]]:
+def plan(cache: Cache, grid: Grid, year: int = 0, skipped: list | None = None) -> list[tuple[str, int, int]]:
     """Which acquisition to use for each map sheet: [(sheet, year, project)].
 
     LiDAR was flown in different years in different places (2016, 2018 and 2019 all exist), so the year
     cannot be a constant. Per sheet this takes the newest year that has BOTH a DEM and a CHM (the two must
-    match, since canopy height is measured against that ground). `year` forces one year (0 = automatic)."""
+    match, since canopy height is measured against that ground). `year` forces one year (0 = automatic).
+
+    A sheet with no usable DEM + CHM pair is left out, which leaves a hole in the rasters; if `skipped` is
+    given, each such sheet is appended to it as {"sheet", "reason"} so the caller can say so."""
     av = available(cache, grid)
     sheets = sorted(set(av["DEM"]) | set(av["CHM"]))
     chosen = []
@@ -73,6 +76,15 @@ def plan(cache: Cache, grid: Grid, year: int = 0) -> list[tuple[str, int, int]]:
             if dem[y] != chm[y]:
                 raise RuntimeError(f"LiDAR sheet {sheet} {y}: DEM and CHM come from different projects ({dem[y]} vs {chm[y]})")
             chosen.append((sheet, y, dem[y]))
+        elif skipped is not None:
+            have = sorted(set(dem) | set(chm))
+            if year and set(dem) & set(chm) and year not in set(dem) & set(chm):
+                reason = f"no {year} DEM + CHM (has {', '.join(map(str, sorted(set(dem) & set(chm))))})"
+            elif have:
+                reason = f"no year with both a DEM and a CHM (DEM {sorted(dem) or 'none'}, CHM {sorted(chm) or 'none'})"
+            else:
+                reason = "no LiDAR products"
+            skipped.append({"sheet": sheet, "reason": reason})
     if not chosen:
         years = sorted({y for prod in av.values() for ys in prod.values() for y in ys})
         what = f"{year} " if year else ""
@@ -147,10 +159,14 @@ def _mosaic(paths: list[Path], grid: Grid, prep=None) -> np.ndarray:
     return out
 
 
-def load(cache: Cache, grid: Grid, canopy_height_m: float, year: int = 0, log=print) -> tuple[dict[str, np.ndarray], list[dict]]:
-    """Return ({'dem', 'chm', 'canopy_frac'} on the grid, the acquisitions used: [{sheet, year, project}])."""
-    chosen = plan(cache, grid, year)
-    used = [{"sheet": s_, "year": y, "project": p_} for s_, y, p_ in chosen]
+def load(cache: Cache, grid: Grid, canopy_height_m: float, year: int = 0, log=print) -> tuple[dict[str, np.ndarray], dict]:
+    """Return ({'dem', 'chm', 'canopy_frac'} on the grid, {"acquisitions": [{sheet, year, project}],
+    "skipped_sheets": [{sheet, reason}]}). Skipped sheets leave NaN holes in the rasters; they are logged."""
+    skipped: list[dict] = []
+    chosen = plan(cache, grid, year, skipped)
+    used = {"acquisitions": [{"sheet": s_, "year": y, "project": p_} for s_, y, p_ in chosen], "skipped_sheets": skipped}
+    for sk in skipped:
+        log(f"  WARNING: LiDAR sheet {sk['sheet']} skipped, so there is a hole in the DEM/CHM there: {sk['reason']}")
     log(f"  LiDAR: {len(chosen)} map sheets, years {', '.join(map(str, sorted({y for _, y, _ in chosen})))}")
     result: dict[str, np.ndarray] = {}
     for product in ("DEM", "CHM"):

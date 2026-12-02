@@ -643,6 +643,30 @@ def test_plan_no_coverage_says_so(monkeypatch, tmp_path):
         _plan(monkeypatch, tmp_path, [("A", "DEM", 2019, 3)])      # a DEM alone is not usable
 
 
+def test_plan_reports_skipped_sheets_instead_of_dropping_them_silently(monkeypatch, tmp_path):
+    rows = both("A", 2019, 3) + [("B", "DEM", 2019, 4)] + both("C", 2016, 5)
+    monkeypatch.setattr(arcgis, "fetch", lambda cache, name, bounds: _idx(*rows))
+    skipped = []
+    chosen = lidar.plan(Cache(tmp_path), Grid(0, 0, 100, 100, 5), 0, skipped)
+    assert [c[0] for c in chosen] == ["A", "C"]
+    assert [s["sheet"] for s in skipped] == ["B"] and "CHM none" in skipped[0]["reason"]
+    skipped = []
+    chosen = lidar.plan(Cache(tmp_path), Grid(0, 0, 100, 100, 5), 2019, skipped)       # forced year: C has only 2016
+    assert [c[0] for c in chosen] == ["A"]
+    assert {s["sheet"] for s in skipped} == {"B", "C"}
+    assert "no 2019 DEM + CHM (has 2016)" in [s for s in skipped if s["sheet"] == "C"][0]["reason"]
+
+
+def test_load_logs_a_warning_for_each_skipped_sheet(monkeypatch, tmp_path):
+    rows = both("A", 2019, 3) + [("B", "DEM", 2019, 4)]
+    monkeypatch.setattr(arcgis, "fetch", lambda cache, name, bounds: _idx(*rows))
+    monkeypatch.setattr(lidar, "download", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("stop after the plan")))
+    msgs = []
+    with pytest.raises(RuntimeError, match="stop after the plan"):
+        lidar.load(Cache(tmp_path), Grid(0, 0, 100, 100, 5), 2.0, 0, log=msgs.append)
+    assert any("WARNING" in m and "B" in m and "hole" in m for m in msgs)
+
+
 def test_plan_mismatched_projects_fail_loudly(monkeypatch, tmp_path):
     rows = [("A", "DEM", 2019, 3), ("A", "CHM", 2019, 4)]
     with pytest.raises(RuntimeError, match="different projects"):
