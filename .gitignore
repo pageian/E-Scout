@@ -1,0 +1,32 @@
+# macOS metadata
+.DS_Store
+
+# Local secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Common generated dependencies and caches
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.build/
+build/
+DerivedData/
+
+# Local editor state
+.idea/
+.vscode/
+*.swp
+*~
+
+# Agent worktrees: isolated git checkouts used for background-agent work.
+.claude/worktrees/
