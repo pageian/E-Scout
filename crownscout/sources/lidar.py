@@ -70,15 +70,13 @@ def coverage_gap(dem: np.ndarray, study_mask: np.ndarray) -> float:
     return float(np.isnan(dem[study_mask]).sum() / n) if n else 1.0
 
 
-def check_coverage(gap: float, max_gap: float, skipped: list[dict]) -> str | None:
-    """Raise if too much of the study area has no LiDAR; else return a caveat to show (None if complete)."""
+def coverage_warning(gap: float, skipped: list[dict]) -> str | None:
+    """A warning to show when part of the study area has no LiDAR (None if it is complete). Never stops a run."""
+    if gap <= 0:
+        return None
     why = f" (skipped sheets: {', '.join(s['sheet'] for s in skipped)})" if skipped else ""
-    if gap > max_gap:
-        raise RuntimeError(f"{gap:.1%} of the study area has no LiDAR DEM, over the {max_gap:.1%} limit "
-                           f"(lidar.max_gap_fraction){why}. Spot scores there would be unreliable.")
-    if gap > 0:
-        return f"{gap:.1%} of the study area has no LiDAR DEM{why}; slope, canopy and terrain scores are missing there."
-    return None
+    return (f"{gap:.1%} of the study area has no LiDAR DEM{why}; slope, canopy and terrain scores are "
+            "missing there, so spots in or near that part are unreliable.")
 
 
 def plan(cache: Cache, grid: Grid, year: int = 0, skipped: list | None = None) -> list[tuple[str, int, int]]:

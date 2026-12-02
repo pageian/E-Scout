@@ -137,7 +137,7 @@ def run(a: RunArgs, log=print) -> Path:
         latest_loss_year=int(cfg["cuts"]["latest_loss_year"]), haul_cfg=cfg["haul"],
     )
     gap = lidar.coverage_gap(inp.dem, inp.cluster_mask)
-    gap_caveat = lidar.check_coverage(gap, float(cfg["lidar"]["max_gap_fraction"]), lidar_used["skipped_sheets"])
+    gap_caveat = lidar.coverage_warning(gap, lidar_used["skipped_sheets"])
     if gap_caveat:
         log(f"  WARNING: {gap_caveat}")
     log("Scoring")

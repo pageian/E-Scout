@@ -703,7 +703,7 @@ def test_coverage_gap_and_check():
     dem = np.ones((10, 10), "float32")
     mask = np.ones((10, 10), bool)
     assert lidar.coverage_gap(dem, mask) == 0
-    assert lidar.check_coverage(0.0, 0.05, []) is None
+    assert lidar.coverage_warning(0.0, []) is None
     dem[:, :3] = np.nan                                     # 30% of the area has no DEM
     gap = lidar.coverage_gap(dem, mask)
     assert gap == pytest.approx(0.3)
@@ -711,17 +711,6 @@ def test_coverage_gap_and_check():
     assert lidar.coverage_gap(dem, half) == pytest.approx(0.6)
     outside = mask.copy(); outside[:, :3] = False           # holes outside the study area do not count
     assert lidar.coverage_gap(dem, outside) == 0
-    with pytest.raises(RuntimeError, match="30.0% of the study area.*B"):
-        lidar.check_coverage(gap, 0.05, [{"sheet": "B", "reason": "x"}])
-    msg = lidar.check_coverage(0.02, 0.05, [{"sheet": "B", "reason": "x"}])
-    assert "2.0% of the study area has no LiDAR DEM" in msg and "B" in msg
+    msg = lidar.coverage_warning(gap, [{"sheet": "B", "reason": "x"}])      # a warning, never an error
+    assert "30.0% of the study area has no LiDAR DEM" in msg and "B" in msg
     assert lidar.coverage_gap(dem, np.zeros((10, 10), bool)) == 1.0       # empty study area: treat as no coverage
-
-
-def test_lidar_gap_fraction_config_validation():
-    cfg, _ = config.load(None)
-    assert 0 <= cfg["lidar"]["max_gap_fraction"] <= 1
-    for bad in (-0.1, 1.5, "x"):
-        cfg["lidar"]["max_gap_fraction"] = bad
-        with pytest.raises(ValueError, match="max_gap_fraction"):
-            config.validate(cfg)
