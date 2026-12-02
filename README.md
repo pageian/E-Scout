@@ -74,7 +74,9 @@ merged config is saved in each run's manifest.
 Each species score is `100 × Σ(weight × factor) / Σ(weight)`, where each factor
 is 0–1 per 5 m cell. Factor types: stand softwood fraction, stand species
 fraction (mast: red oak, beech), LiDAR canopy cover, distance to recent cuts,
-slope, distance to water. **The default weights are a first draft and are not
+slope, distance to water, and (deer) a terrain **funnel** from the LiDAR DEM: rims at the edge of steep
+ground, draw heads, points, benches, saddles and gaps between two lakes (`crownscout/terrain.py`, each part
+weighted by its `w_*` value in the config). **The default weights are a first draft and are not
 field-validated.**
 
 Rules (defaults):

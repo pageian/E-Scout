@@ -19,6 +19,9 @@ FACTOR_PARAMS: dict[str, tuple[str, ...]] = {
     "cut_edge": ("min_age", "max_age", "near_m", "far_m", "inside_value"),
     "slope": ("good_deg", "bad_deg"),
     "water": ("near_m", "far_m"),
+    "funnel": ("steep_deg", "rim_max_deg", "rim_dist_m", "tpi_radius_m", "draw_tpi", "point_tpi",
+               "bench_max_deg", "bench_context_deg", "saddle_max_deg", "saddle_min_curvature", "pinch_dist_m", "pinch_min_ha",
+               "w_saddle", "w_bench", "w_draw_head", "w_point", "w_rim", "w_pinch"),
 }
 FACTOR_TYPES = set(FACTOR_PARAMS)
 
@@ -125,6 +128,10 @@ def validate(cfg: dict) -> None:
                     raise ValueError(f"{where}: a {t!r} factor needs {p!r}")
                 if not _num(f[p]):
                     raise ValueError(f"{where}.{p} must be a number, got {f[p]!r}")
+            if t == "funnel":
+                for k, v in f.items():
+                    if k.startswith("w_") and not (_num(v) and 0 <= v <= 1):
+                        raise ValueError(f"{where}.{k} must be a number from 0 to 1, got {v!r}")
             if t == "species":
                 codes = f.get("species")
                 if not isinstance(codes, list) or not codes or not all(isinstance(c, str) and c for c in codes):
