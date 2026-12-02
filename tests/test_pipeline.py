@@ -461,3 +461,61 @@ def test_default_config_has_area_limits_and_validates_them(tmp_path, monkeypatch
     f.write_text("[area]\nmax_extent_m = 0\n")
     with pytest.raises(ValueError, match="area.max_extent_m"):
         config.load(f)
+
+
+# -- config validation: bad overrides are ValueErrors, not KeyError/AttributeError ---------------------
+
+def _load_text(tmp_path, text):
+    f = tmp_path / "s.toml"
+    f.write_text(text)
+    return config.load(f)
+
+
+@pytest.mark.parametrize("text,match", [
+    ("area = 3\n", r"\[area\] must be a table"),
+    ("deer = 1\n", r"\[deer\] must be a table"),
+    ('[deer]\ntop_n = "five"\n', "deer.top_n must be a number"),
+    ("[deer]\ntop_n = 0\n", "deer.top_n"),
+    ("[deer]\ntop_n = 2.5\n", "whole number"),
+    ("[bear]\nmin_separation_m = -1\n", "must not be negative"),
+    ("[grid]\nresolution_m = 0\n", "grid.resolution_m must be positive"),
+    ("[grid]\nresolution_m = nan\n", "grid.resolution_m must be a number"),
+    ('[cuts]\nhansen_version = ""\n', "hansen_version"),
+    ('[access]\ndefault_exclude_classes = "TK"\n', "default_exclude_classes"),
+    ("[deer.factors.water]\nnear_m = 'x'\n", "water.near_m must be a number"),
+    ("[deer.factors.cut_edge]\ninside_value = 'x'\n", "inside_value"),
+    ("[deer.factors.mast]\nspecies = []\n", "non-empty list of species codes"),
+    ("[deer.factors.mast]\nfull_at = 0\n", "full_at must be a positive number"),
+    ('[deer.factors.water]\nweight = "heavy"\n', "weight must be a number"),
+    ("[deer.factors]\nwater = 3\n", "must be a table"),
+    ('[deer]\ntier_order = [["tier1"]]\n', "tier_order"),
+    ("[deer]\ntier_order = [1, 2]\n", "tier_order"),
+    ('[deer]\ntier_order = "tier1"\n', "tier_order"),
+])
+def test_bad_overrides_are_clean_value_errors(tmp_path, monkeypatch, text, match):
+    monkeypatch.delenv(config.ENV_VAR, raising=False)
+    with pytest.raises(ValueError, match=match):
+        _load_text(tmp_path, text)
+
+
+@pytest.mark.parametrize("ftype,missing", [
+    ("water", "near_m"), ("slope", "bad_deg"), ("canopy", "full_to"), ("cut_edge", "max_age"), ("species", "species"),
+])
+def test_factor_missing_a_required_parameter_is_a_value_error(ftype, missing):
+    cfg, _ = config.load(None)
+    cfg["deer"]["factors"] = {"x": {"type": ftype, "weight": 1, **{
+        p: 1 for p in config.FACTOR_PARAMS[ftype] if p != missing}, **({"species": ["RO"]} if ftype == "species" and missing != "species" else {})}}
+    with pytest.raises(ValueError, match="needs|species"):
+        config.validate(cfg)
+
+
+def test_missing_section_key_is_a_value_error():
+    cfg, _ = config.load(None)
+    del cfg["haul"]["flat_slope_deg"]
+    with pytest.raises(ValueError, match="haul.flat_slope_deg is missing"):
+        config.validate(cfg)
+
+
+def test_default_config_is_valid():
+    cfg, _ = config.load(None)
+    config.validate(cfg)
