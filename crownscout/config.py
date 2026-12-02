@@ -22,7 +22,8 @@ FACTOR_PARAMS: dict[str, tuple[str, ...]] = {
 }
 FACTOR_TYPES = set(FACTOR_PARAMS)
 
-# Required keys per section. Everything is a number except the two noted below.
+# Required keys per section. Everything is a number except access.default_exclude_classes (list of
+# strings) and cuts.hansen_version (string), which validate() checks by name.
 SECTION_KEYS: dict[str, tuple[str, ...]] = {
     "grid": ("resolution_m", "buffer_m"),
     "cluster": ("search_radius_m", "gap_m", "snap_m"),
@@ -34,7 +35,6 @@ SECTION_KEYS: dict[str, tuple[str, ...]] = {
              "between_min_score", "top_n", "min_separation_m"),
     "bear": ("max_haul_m", "min_score", "top_n", "min_separation_m"),
 }
-NON_NUMERIC = {("access", "default_exclude_classes"), ("cuts", "hansen_version")}
 MUST_BE_POSITIVE = {("grid", "resolution_m"), ("area", "max_hectares"), ("area", "max_extent_m")}
 
 
@@ -99,8 +99,8 @@ def validate(cfg: dict) -> None:
     if deer.get("rank", "tier_order") not in ("tier_order", "score"):
         raise ValueError(f"deer.rank must be 'tier_order' or 'score', got {deer.get('rank')!r}")
     order = deer.get("tier_order", ["tier1", "between", "tier2"])
-    if (not isinstance(order, list) or not order or len(order) != len(set(order))
-            or not set(order) <= {"tier1", "between", "tier2"}):
+    if (not isinstance(order, list) or not order or not all(isinstance(t, str) for t in order)
+            or len(order) != len(set(order)) or not set(order) <= {"tier1", "between", "tier2"}):
         raise ValueError(
             "deer.tier_order must be a non-empty list of tier1/between/tier2, each at most once "
             f"(a tier left out is never picked), got {order!r}")

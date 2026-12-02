@@ -488,6 +488,9 @@ def _load_text(tmp_path, text):
     ("[deer.factors.mast]\nfull_at = 0\n", "full_at must be a positive number"),
     ('[deer.factors.water]\nweight = "heavy"\n', "weight must be a number"),
     ("[deer.factors]\nwater = 3\n", "must be a table"),
+    ('[deer]\ntier_order = [["tier1"]]\n', "tier_order"),
+    ("[deer]\ntier_order = [1, 2]\n", "tier_order"),
+    ('[deer]\ntier_order = "tier1"\n', "tier_order"),
 ])
 def test_bad_overrides_are_clean_value_errors(tmp_path, monkeypatch, text, match):
     monkeypatch.delenv(config.ENV_VAR, raising=False)
