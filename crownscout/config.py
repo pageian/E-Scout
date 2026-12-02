@@ -123,10 +123,16 @@ def validate(cfg: dict) -> None:
             t = f.get("type")
             if t not in FACTOR_TYPES:
                 raise ValueError(f"{where}: unknown type {t!r}")
-            if not _num(f.get("weight", 0)):
-                raise ValueError(f"{where}: weight must be a number, got {f.get('weight')!r}")
-            if float(f.get("weight", 0)) < 0:
-                raise ValueError(f"{where}: negative weight")
+            if "bonus" in f:
+                if "weight" in f:
+                    raise ValueError(f"{where}: give either weight or bonus, not both")
+                if not (_num(f["bonus"]) and 0 <= f["bonus"] <= 100):
+                    raise ValueError(f"{where}: bonus must be a number of points from 0 to 100, got {f['bonus']!r}")
+            else:
+                if not _num(f.get("weight", 0)):
+                    raise ValueError(f"{where}: weight must be a number, got {f.get('weight')!r}")
+                if float(f.get("weight", 0)) < 0:
+                    raise ValueError(f"{where}: negative weight")
             for p in FACTOR_PARAMS[t]:
                 if p not in f:
                     raise ValueError(f"{where}: a {t!r} factor needs {p!r}")
@@ -142,5 +148,5 @@ def validate(cfg: dict) -> None:
                     raise ValueError(f"{where}: a 'species' factor needs a non-empty list of species codes, got {codes!r}")
                 if "full_at" in f and not (_num(f["full_at"]) and f["full_at"] > 0):
                     raise ValueError(f"{where}.full_at must be a positive number, got {f['full_at']!r}")
-        if sum(float(f.get("weight", 0)) for f in factors.values()) <= 0:
+        if sum(float(f.get("weight", 0)) for f in factors.values() if "bonus" not in f) <= 0:
             raise ValueError(f"[{sp}.factors] weights sum to zero")

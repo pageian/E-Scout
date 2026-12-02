@@ -46,7 +46,7 @@ Each spot:
   "factors": {"cut_edge": {"value": 0.8, "weight": 25, "points": 20.0}, "...": {}}
 }
 ```
-`points` is the factor's contribution to the 0–100 score, so the factor
+A bonus factor shows `bonus` (its maximum points) instead of `weight`. `points` is the factor's contribution to the 0–100 score, so the factor
 points add up to `score` within rounding (each is rounded to 0.1). Deer spots carry `tier`: `tier1`, `tier2` or `between`.
 
 ## Layers

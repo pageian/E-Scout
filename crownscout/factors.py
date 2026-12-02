@@ -171,7 +171,7 @@ class Inputs:
         elif t == "water":
             v = ramp_down(self.water_dist, float(f["near_m"]), float(f["far_m"]))
         elif t == "funnel":
-            v = self.funnel({k: val for k, val in f.items() if k not in ("type", "weight")})
+            v = self.funnel({k: val for k, val in f.items() if k not in ("type", "weight", "bonus")})
         else:  # validated in config.py
             raise ValueError(t)
         return np.asarray(v, dtype="float32")

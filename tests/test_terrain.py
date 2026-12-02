@@ -19,7 +19,7 @@ def slope_of(dem):
 def funnel_params():
     cfg, _ = config.load(None)
     f = dict(cfg["deer"]["factors"]["funnel"])
-    f.pop("type"), f.pop("weight")
+    f.pop("type"), f.pop("bonus")
     return f
 
 
