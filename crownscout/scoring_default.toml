@@ -23,6 +23,7 @@
 #   water     distance to water (NSHN): 1 within near_m, 0 beyond far_m
 #   funnel    where terrain funnels deer (see crownscout/terrain.py): the strongest of
 #             rim / draw head / point / bench / saddle / water pinch, each scaled by its w_* value
+#   cover     cover around the cell: dense softwood within 150 m, or failing that closed forest within 100 m
 #   travel    where deer likely walk between bedding and food (see crownscout/travel.py): how many
 #             least-cost bedding-to-food routes share the cell
 #
@@ -78,8 +79,17 @@ tier_order = ["tier1", "between", "tier2"]
 top_n = 5
 min_separation_m = 350
 
-[deer.factors.softwood_cover]
-type = "softwood"
+[deer.factors.cover]
+type = "cover"
+# Cd: share of ground within dense_radius_m that is dense softwood (a softwood stand with a closed canopy).
+# Cg: share within closed_radius_m that is closed forest of any kind. cover = max(Cd, closed_scale * clip(Cg / closed_full)).
+dense_softwood_min = 0.5    # stand softwood fraction
+dense_canopy_min = 0.5      # LiDAR canopy cover fraction
+dense_radius_m = 150
+closed_canopy_min = 0.5
+closed_radius_m = 100
+closed_full = 0.7           # Cg at which closed forest counts in full
+closed_scale = 0.6          # closed forest alone is worth at most this much
 weight = 20
 
 [deer.factors.mast]
@@ -193,13 +203,15 @@ weight = 10
 
 [deer.factors.travel]
 type = "travel"
-# Where deer are likely to walk between bedding and food. Bedding is dense softwood cover on gentle ground away
+# Where deer are likely to walk between bedding and food. Bedding is mostly dense softwood on gentle ground away
 # from access; food is recent cuts and mast stands. Routes are the cheapest walks from a bedding point every
 # bed_spacing_m to the nearest food, over a cost that rises on steep ground and in open water. A cell scores
 # by how many routes share it (full at `full_at`). A bonus, like the funnel: it is a small share of cells.
 bonus = 10
-bed_softwood_min = 0.5      # stand softwood fraction
-bed_canopy_min = 0.5        # LiDAR canopy cover fraction
+bed_dense_softwood_min = 0.5   # a bedding cell has dense softwood around it: Cd (see [deer.factors.cover]) at least bed_cd_min
+bed_dense_canopy_min = 0.5
+bed_dense_radius_m = 150
+bed_cd_min = 0.5
 bed_max_slope_deg = 15
 bed_min_access_m = 100      # bedding is not beside the road
 bed_spacing_m = 100         # one bedding point per this distance

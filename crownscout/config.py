@@ -22,7 +22,9 @@ FACTOR_PARAMS: dict[str, tuple[str, ...]] = {
     "funnel": ("steep_deg", "rim_max_deg", "rim_dist_m", "tpi_radius_m", "draw_tpi", "point_tpi",
                "bench_max_deg", "bench_context_deg", "saddle_max_deg", "saddle_min_curvature", "pinch_dist_m", "pinch_min_ha",
                "w_saddle", "w_bench", "w_draw_head", "w_point", "w_rim", "w_pinch"),
-    "travel": ("bed_softwood_min", "bed_canopy_min", "bed_max_slope_deg", "bed_min_access_m", "bed_spacing_m",
+    "cover": ("dense_softwood_min", "dense_canopy_min", "dense_radius_m", "closed_canopy_min", "closed_radius_m",
+              "closed_full", "closed_scale"),
+    "travel": ("bed_dense_softwood_min", "bed_dense_canopy_min", "bed_dense_radius_m", "bed_cd_min", "bed_max_slope_deg", "bed_min_access_m", "bed_spacing_m",
                "food_cut_min_age", "food_cut_max_age", "food_mast_min", "flat_slope_deg", "slope_penalty_per_deg",
                "water_cost", "max_route_m", "smooth_m", "full_at"),
 }
@@ -145,11 +147,18 @@ def validate(cfg: dict) -> None:
                 for k, v in f.items():
                     if k.startswith("w_") and not (_num(v) and 0 <= v <= 1):
                         raise ValueError(f"{where}.{k} must be a number from 0 to 1, got {v!r}")
-            if t == "travel":
-                for k in ("bed_spacing_m", "max_route_m", "full_at"):
+            if t == "cover":
+                for k in ("dense_softwood_min", "dense_canopy_min", "closed_canopy_min", "closed_scale"):
+                    if not 0 <= f[k] <= 1:
+                        raise ValueError(f"{where}.{k} must be from 0 to 1, got {f[k]!r}")
+                for k in ("dense_radius_m", "closed_radius_m", "closed_full"):
                     if not f[k] > 0:
                         raise ValueError(f"{where}.{k} must be positive, got {f[k]!r}")
-                for k in ("bed_softwood_min", "bed_canopy_min", "food_mast_min"):
+            if t == "travel":
+                for k in ("bed_spacing_m", "max_route_m", "full_at", "bed_dense_radius_m"):
+                    if not f[k] > 0:
+                        raise ValueError(f"{where}.{k} must be positive, got {f[k]!r}")
+                for k in ("bed_dense_softwood_min", "bed_dense_canopy_min", "bed_cd_min", "food_mast_min"):
                     if not 0 <= f[k] <= 1:
                         raise ValueError(f"{where}.{k} must be from 0 to 1, got {f[k]!r}")
                 for k in ("smooth_m", "water_cost", "slope_penalty_per_deg", "bed_min_access_m"):

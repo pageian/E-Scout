@@ -13,7 +13,7 @@ from shapely.geometry import shape
 from shapely.geometry.base import BaseGeometry
 from skimage.graph import MCP_Geometric
 
-from . import terrain, travel
+from . import cover, terrain, travel
 from .geo import Grid
 
 SOFTWOODS = {"RS", "BS", "WS", "BF", "EH", "WP", "RP", "JP", "TL", "EC", "SP", "XS", "NS"}
@@ -124,12 +124,29 @@ class Inputs:
             self._cache[key] = terrain.funnel(self.dem, self.slope_deg, self.water_poly_mask, self.grid.res, params)
         return self._cache[key]
 
+    def dense_softwood_cover(self, softwood_min: float, canopy_min: float, radius_m: float) -> np.ndarray:
+        """Cd: share of ground within radius_m that is dense softwood (a softwood stand under a closed canopy)."""
+        key = ("cd", softwood_min, canopy_min, radius_m)
+        if key not in self._cache:
+            dense = (self.softwood_frac >= softwood_min) & (np.nan_to_num(self.canopy_frac, nan=0.0) >= canopy_min)
+            self._cache[key] = cover.neighbourhood(dense, radius_m, self.grid.res)
+        return self._cache[key]
+
+    def closed_forest_cover(self, canopy_min: float, radius_m: float) -> np.ndarray:
+        """Cg: share of ground within radius_m that is closed forest (any species)."""
+        key = ("cg", canopy_min, radius_m)
+        if key not in self._cache:
+            closed = np.nan_to_num(self.canopy_frac, nan=0.0) >= canopy_min
+            self._cache[key] = cover.neighbourhood(closed, radius_m, self.grid.res)
+        return self._cache[key]
+
     def travel(self, params: dict) -> tuple[np.ndarray, list]:
         """(density 0..1, route paths) for bedding-to-food travel (see travel.py)."""
         key = ("travel", repr(sorted(params.items(), key=lambda kv: kv[0])))
         if key not in self._cache:
             p = params
-            bed = travel.bedding_mask(self.softwood_frac, self.canopy_frac, self.slope_deg, self.access_dist, p)
+            cd = self.dense_softwood_cover(p["bed_dense_softwood_min"], p["bed_dense_canopy_min"], p["bed_dense_radius_m"])
+            bed = travel.bedding_mask(cd, self.slope_deg, self.access_dist, p)
             food = (self.cut_mask(int(p["food_cut_min_age"]), int(p["food_cut_max_age"]))
                     | (self.species_frac(p["food_species"]) >= p["food_mast_min"]))
             cost = travel.cost_surface(self.slope_deg, self.water_poly_mask, p)
@@ -191,6 +208,10 @@ class Inputs:
             v = ramp_down(self.water_dist, float(f["near_m"]), float(f["far_m"]))
         elif t == "funnel":
             v = self.funnel({k: val for k, val in f.items() if k not in ("type", "weight", "bonus")})
+        elif t == "cover":
+            cd = self.dense_softwood_cover(float(f["dense_softwood_min"]), float(f["dense_canopy_min"]), float(f["dense_radius_m"]))
+            cg = self.closed_forest_cover(float(f["closed_canopy_min"]), float(f["closed_radius_m"]))
+            v = cover.mix(cd, cg, float(f["closed_full"]), float(f["closed_scale"]))
         elif t == "travel":
             v = self.travel({k: val for k, val in f.items() if k not in ("type", "weight", "bonus")})[0]
         else:  # validated in config.py

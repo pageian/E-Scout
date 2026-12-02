@@ -76,12 +76,12 @@ merged config is saved in each run's manifest.
 Each species score is `100 × Σ(weight × factor) / Σ(weight)`, where each factor
 is 0–1 per 5 m cell. A factor can instead be a **bonus**: `bonus × factor` points are added on top (score capped at 100)
 and it is outside the weight sum, so a feature that few cells have (the funnel) lifts the cells that have it without
-lowering the rest. Factor types: stand softwood fraction, stand species
+lowering the rest. Factor types: stand softwood fraction, **cover** (dense softwood within 150 m, or failing that closed forest within 100 m: `max(Cd, 0.6 × clip(Cg / 0.7))`; deer use this instead of the plain softwood fraction; an override file that still sets `deer.factors.softwood_cover` now adds that factor next to `cover`), stand species
 fraction (mast: red oak, beech), LiDAR canopy cover, distance to recent cuts,
 slope, distance to water, and (deer) a terrain **funnel** from the LiDAR DEM: rims at the edge of steep
 ground, draw heads, points, benches, saddles and gaps between two lakes (`crownscout/terrain.py`, each part
 weighted by its `w_*` value in the config), and **travel** (`crownscout/travel.py`): least-cost
-routes from bedding (dense softwood cover on gentle ground) to food (recent cuts, mast stands), traced from a
+routes from bedding (dense softwood around the cell, on gentle ground) to food (recent cuts, mast stands), traced from a
 bedding point every 100 m; cells many routes share score as travel corridors. The routes are also written to
 `layers/routes.geojson`. It is a model of terrain and cover, not observed deer movement. **The default weights are a first draft and are not
 field-validated.**
