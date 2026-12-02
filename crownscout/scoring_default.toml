@@ -32,6 +32,7 @@ buffer_m = 2000         # area beyond the Crown cluster included for distances
 
 [lidar]
 year = 0                # 0 = newest year per map sheet that has both a DEM and a CHM; or force one (2016, 2018, 2019)
+max_gap_fraction = 0.05 # refuse a run if more than this share of the study area has no LiDAR DEM (a skipped sheet leaves a hole)
 
 [area]
 max_hectares = 20000    # polygon / radius study areas larger than this are refused (LiDAR download size)

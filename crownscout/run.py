@@ -136,6 +136,10 @@ def run(a: RunArgs, log=print) -> Path:
         stands=stands, water=water, access=[g for g, _ in acc], cluster=cl.geom,
         latest_loss_year=int(cfg["cuts"]["latest_loss_year"]), haul_cfg=cfg["haul"],
     )
+    gap = lidar.coverage_gap(inp.dem, inp.cluster_mask)
+    gap_caveat = lidar.check_coverage(gap, float(cfg["lidar"]["max_gap_fraction"]), lidar_used["skipped_sheets"])
+    if gap_caveat:
+        log(f"  WARNING: {gap_caveat}")
     log("Scoring")
     deer = score_species(inp, "deer", cfg)
     bear = score_species(inp, "bear", cfg)
@@ -197,14 +201,14 @@ def run(a: RunArgs, log=print) -> Path:
         "access": acc_report,
         "grid": {"crs": WORK_CRS, "resolution_m": grid.res, "bounds": grid.bounds, "width": grid.width, "height": grid.height,
                  "bbox_wgs84": grid.bbox_lonlat()},
-        "lidar": {"requested_year": int(cfg["lidar"]["year"]) or None, **lidar_used},
+        "lidar": {"requested_year": int(cfg["lidar"]["year"]) or None, **lidar_used, "study_area_gap_fraction": round(gap, 4)},
         "scoring": {"override_file": scoring_src, "config": cfg},
         "sources": cache.used,
         "cache_root": str(cache.root),
         "layers": {n: f"layers/{n}.geojson" for n in layers},
         "rasters": {n: f"rasters/{n}.tif" for n in rasters},
         "spots": "spots.json",
-        "caveats": CAVEATS,
+        "caveats": CAVEATS + ([gap_caveat] if gap_caveat else []),
     }
     if a.write_map:
         manifest["map"] = mapview.write(out, grid, layers, {"deer": deer.score, "bear": bear.score}, spots)

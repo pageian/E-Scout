@@ -34,12 +34,13 @@ SECTION_KEYS: dict[str, tuple[str, ...]] = {
     "haul": ("flat_slope_deg", "slope_penalty_per_deg"),
     "cuts": ("hansen_version", "latest_loss_year"),
     "area": ("max_hectares", "max_extent_m"),
-    "lidar": ("year",),
+    "lidar": ("year", "max_gap_fraction"),
     "deer": ("tier1_min_score", "tier1_max_access_m", "tier2_min_score", "tier2_min_access_m",
              "between_min_score", "top_n", "min_separation_m"),
     "bear": ("max_haul_m", "min_score", "top_n", "min_separation_m"),
 }
 MUST_BE_NON_NEGATIVE = {("lidar", "year")}
+UNIT_INTERVAL = {("lidar", "max_gap_fraction")}
 MUST_BE_POSITIVE = {("grid", "resolution_m"), ("area", "max_hectares"), ("area", "max_extent_m")}
 
 
@@ -93,6 +94,8 @@ def validate(cfg: dict) -> None:
                 raise ValueError(f"{sec}.{k} must be a number, got {v!r}")
             elif (sec, k) in MUST_BE_POSITIVE and not v > 0:
                 raise ValueError(f"{sec}.{k} must be positive, got {v!r}")
+            elif (sec, k) in UNIT_INTERVAL and not 0 <= v <= 1:
+                raise ValueError(f"{sec}.{k} must be between 0 and 1, got {v!r}")
             elif (sec, k) in MUST_BE_NON_NEGATIVE and (v < 0 or int(v) != v):
                 raise ValueError(f"{sec}.{k} must be a whole number, 0 or more, got {v!r}")
     for sp in ("deer", "bear"):

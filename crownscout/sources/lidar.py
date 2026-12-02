@@ -46,12 +46,39 @@ def available(cache: Cache, grid: Grid) -> dict[str, dict[str, dict[int, int]]]:
     """{product: {sheet: {year: project}}} for DEM and CHM over the grid, from the provincial index."""
     fc = arcgis.fetch(cache, "lidar_10k_products", grid.bounds)
     out: dict[str, dict[str, dict[int, int]]] = {"DEM": {}, "CHM": {}}
+    proj_year: dict[int, int] = {}
     for f in fc["features"]:
         p = f["properties"]
         prod, sheet, year, proj = _prop(p, "PRODTYPE"), _prop(p, "SHEETNUMB"), _prop(p, "YEARDATE"), _prop(p, "PROJNUMB")
         if prod in out and sheet and year and proj:
-            out[prod].setdefault(sheet, {})[int(year)] = int(proj)
+            try:
+                year, proj = int(year), int(proj)
+            except (TypeError, ValueError):
+                raise RuntimeError(f"LiDAR index has a non-numeric year or project for sheet {sheet}: {year!r}, {proj!r}") from None
+            # Tiles are cached as <sheet>_<project>.tif, so a project number must identify one year. In the
+            # real index projects are numbered YYYYNN (201901 = 2019); fail loudly if that ever stops being true.
+            if proj_year.setdefault(proj, year) != year:
+                raise RuntimeError(f"LiDAR index lists project {proj} under two years ({proj_year[proj]} and {year}); "
+                                   "the cache key (sheet + project) would mix them up")
+            out[prod].setdefault(sheet, {})[year] = proj
     return out
+
+
+def coverage_gap(dem: np.ndarray, study_mask: np.ndarray) -> float:
+    """Fraction of study-area cells with no DEM (a skipped sheet, or a gap in the acquisition)."""
+    n = int(study_mask.sum())
+    return float(np.isnan(dem[study_mask]).sum() / n) if n else 1.0
+
+
+def check_coverage(gap: float, max_gap: float, skipped: list[dict]) -> str | None:
+    """Raise if too much of the study area has no LiDAR; else return a caveat to show (None if complete)."""
+    why = f" (skipped sheets: {', '.join(s['sheet'] for s in skipped)})" if skipped else ""
+    if gap > max_gap:
+        raise RuntimeError(f"{gap:.1%} of the study area has no LiDAR DEM, over the {max_gap:.1%} limit "
+                           f"(lidar.max_gap_fraction){why}. Spot scores there would be unreliable.")
+    if gap > 0:
+        return f"{gap:.1%} of the study area has no LiDAR DEM{why}; slope, canopy and terrain scores are missing there."
+    return None
 
 
 def plan(cache: Cache, grid: Grid, year: int = 0, skipped: list | None = None) -> list[tuple[str, int, int]]:
