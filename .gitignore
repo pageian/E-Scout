@@ -31,11 +31,12 @@ DerivedData/
 # Agent worktrees: isolated git checkouts used for background-agent work.
 .claude/worktrees/
 
-# crownscout: downloaded / generated data
-data/
-rast/
-dl/
-cache/
-runs/
+# crownscout: downloaded / generated data. Anchored to the repo root so they do not hide
+# directories of the same name elsewhere (e.g. app/lib/data/ in the Flutter client).
+/data/
+/rast/
+/dl/
+/cache/
+/runs/
+/dist/
 *.egg-info/
-dist/
