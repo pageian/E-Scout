@@ -1,0 +1,58 @@
+name: CI
+
+# The one required CI check: make "CI gate" a required status check in the ruleset for `main`.
+#
+# E-Scout has no buildable code yet, so this only runs the owner-gate script's own tests (when
+# the gate or its tests change) and always reports `CI gate`. When real build/test jobs are added,
+# add each as a job here and list it under `needs:` of `gate`; the gate then fails if any needed
+# job failed or was cancelled, and treats a skipped job as fine. Keep the gate itself always
+# running: a required check that never reports sits on "Expected" forever and blocks every PR.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci-scripts:
+    name: CI script tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pytest
+        run: python3 -m pip install --quiet pytest
+      - name: owner_gate tests
+        run: python3 -m pytest -q .github/scripts/tests
+      - name: agent-review script tests
+        run: bash scripts/agent-review/test.sh
+
+  gate:
+    name: CI gate
+    needs: [ci-scripts]
+    # Must run even when needed jobs fail or are skipped; otherwise the gate itself would be
+    # skipped and the required check would stay pending.
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every job to have succeeded or been skipped
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if echo "$RESULTS" | jq -e 'any(.[]; .result != "success" and .result != "skipped")' >/dev/null; then
+            echo "::error::One or more required CI jobs failed or were cancelled."
+            exit 1
+          fi

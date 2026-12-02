@@ -1,0 +1,64 @@
+# Owner gate: the required check `owner gate`.
+#
+# A PR may touch a path only if its author owns that path (.github/CODEOWNERS) or one of the path's
+# owners approved the PR's current head commit. See .github/scripts/owner_gate.py for the rules.
+#
+# Why pull_request_target and not pull_request: the rules must come from the BASE branch, so a PR
+# cannot loosen its own gate. This workflow never checks out or runs PR code. It downloads the
+# script and CODEOWNERS from the tip of the base branch through the API, and only reads PR data.
+# pull_request_review re-runs it when someone approves or an approval is dismissed.
+#
+# ASSUMPTION THAT THE GATE DEPENDS ON: forking is disabled for this repository (checked: the repo is
+# private with allow_forking=false). GitHub runs the `pull_request_review` event from the PR's own
+# copy of this file, so the only thing stopping a PR from replacing it with a job that always passes
+# is the push rule on .github/workflows/**, and a fork PR would not be pushed through that rule. If
+# forking is ever enabled, move the review trigger to a workflow_run workflow or a required
+# workflow before relying on this check.
+name: Owner gate
+
+on:
+  pull_request_target:
+    # `edited` fires when the base branch is changed. Without it, a PR that passed against one
+    # base could be retargeted to main and keep its green check, which is keyed to the head commit.
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read # CI runs show who pushed to the PR's branch
+
+concurrency:
+  group: owner-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  owner-gate:
+    name: owner gate
+    # Same switch as the CI workflows (see ci.yml): hosted unless CI_RUNS_ON is set. No Dependabot
+    # or fork exception here, because this job never checks out or runs PR code: it fetches two files
+    # from the BASE branch through the API and reads the PR only as API data.
+    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(vars.CI_RUNS_ON) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - name: Fetch the script and CODEOWNERS from the base branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gate"
+          for f in .github/CODEOWNERS .github/scripts/owner_gate.py; do
+            gh api -H "Accept: application/vnd.github.raw+json" \
+              "repos/$GITHUB_REPOSITORY/contents/$f?ref=$BASE" >"$RUNNER_TEMP/gate/$(basename "$f")"
+          done
+      - name: Check owners
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 -I "$RUNNER_TEMP/gate/owner_gate.py" \
+            --repo "$GITHUB_REPOSITORY" --pr "$PR" --head-sha "$HEAD_SHA" \
+            --codeowners "$RUNNER_TEMP/gate/CODEOWNERS"
