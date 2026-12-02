@@ -38,12 +38,18 @@ def _single_geometry(data) -> dict:
         raise ValueError("study area file must hold a GeoJSON object (Polygon, Feature or FeatureCollection)")
     t = data.get("type")
     if t == "FeatureCollection":
-        polys = [f for f in data.get("features", []) if (f.get("geometry") or {}).get("type") in ("Polygon", "MultiPolygon")]
+        feats = data.get("features")
+        if not isinstance(feats, list):
+            raise ValueError("FeatureCollection has no \"features\" list")
+        polys = [f for f in feats if isinstance(f, dict) and isinstance(f.get("geometry"), dict)
+                 and f["geometry"].get("type") in ("Polygon", "MultiPolygon")]
         if len(polys) != 1:
             raise ValueError(f"expected exactly one polygon feature in the GeoJSON, found {len(polys)}")
         return polys[0]["geometry"]
     if t == "Feature":
-        data = data.get("geometry") or {}
+        data = data.get("geometry")
+        if not isinstance(data, dict):
+            raise ValueError("Feature has no geometry object")
         t = data.get("type")
     if t not in ("Polygon", "MultiPolygon"):
         raise ValueError(f"study area must be a GeoJSON Polygon or MultiPolygon, got {t!r}")

@@ -30,7 +30,8 @@ buffer_m = 2000         # area beyond the Crown cluster included for distances
 
 [area]
 max_hectares = 20000    # polygon / radius study areas larger than this are refused (LiDAR download size)
-max_extent_m = 20000    # ...and so are ones whose bounding box is longer than this on either side (a thin 100 km polygon is small in ha but huge to download)
+max_extent_m = 20000    # ...and so are ones whose bounding box is longer than this on either side (a thin 100 km polygon is small in ha but huge to download).
+                        # This limits the study area; the analysis grid adds [grid] buffer_m on every side, so it can be about 4 km wider.
 
 [cluster]
 search_radius_m = 4000  # cluster is clipped to this radius around --point

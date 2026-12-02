@@ -430,6 +430,11 @@ def test_radius_extent_limit():
     {"type": "Polygon", "coordinates": [[[LON, LAT]]]},        # ring too short for shapely
     {"type": "Polygon", "coordinates": "nope"},
     {"type": "Polygon"},
+    {"type": "FeatureCollection", "features": None},
+    {"type": "FeatureCollection", "features": ["x", 3, None]},
+    {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": "polygon"}]},
+    {"type": "Feature", "geometry": ["a"]},
+    {"type": "Feature"},
 ])
 def test_odd_polygon_inputs_are_value_errors(tmp_path, doc):
     f = tmp_path / "a.geojson"
@@ -448,7 +453,8 @@ def test_invalid_json_file_is_value_error_and_cli_exit_1(tmp_path, capsys):
     assert "crownscout: error" in capsys.readouterr().err
 
 
-def test_default_config_has_area_limits_and_validates_them(tmp_path):
+def test_default_config_has_area_limits_and_validates_them(tmp_path, monkeypatch):
+    monkeypatch.delenv(config.ENV_VAR, raising=False)
     cfg, _ = config.load(None)
     assert cfg["area"]["max_hectares"] > 0 and cfg["area"]["max_extent_m"] > 0
     f = tmp_path / "s.toml"
