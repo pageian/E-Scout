@@ -1,0 +1,66 @@
+# Run format (v1)
+
+A run is one directory. The map (and later the backend and Claude) read from
+this directory and nothing else. Raw downloads live in the shared cache, never
+in a run.
+
+```
+runs/<run-id>/
+  manifest.json        inputs, cluster, access, grid, scoring config used, cache entries used, caveats
+  spots.json           {"deer": [...], "bear": [...]}  ranked spots with per-factor breakdown
+  layers/*.geojson     vectors, EPSG:4326 (RFC 7946)
+  rasters/*.tif        EPSG:2961 GeoTIFF (deflate, 256 px tiles), one band
+  map.html             static Leaflet view (convenience, optional)
+  score_*.png          overlays used by map.html
+```
+
+## CRS
+- Analysis and rasters: **EPSG:2961**, NAD83(CSRS) / UTM 20N, the CRS every NS GIS service publishes in.
+- GeoJSON layers and all lat/lon in JSON: **EPSG:4326**.
+
+## manifest.json
+| key | meaning |
+|---|---|
+| `format_version` | `1` |
+| `inputs.point` | `--point` as given |
+| `inputs.access_selectors` | `near:LAT,LON`, `route:N`, `class:XX`; empty = default road set |
+| `cluster` | parcel count, hectares (clipped to search radius), PGPI ids, how far the point was snapped |
+| `access` | what each selector matched |
+| `grid` | CRS, resolution, bounds, size |
+| `scoring.config` | the full, merged scoring config used; `override_file` if one was applied |
+| `sources` | every cache entry the run used: kind, path (relative to `cache_root`), source URL, `fetched_at`, cache hit or not |
+| `layers`, `rasters` | name → relative path |
+| `caveats` | data limitations to show next to results |
+
+## spots.json
+Each spot:
+```json
+{
+  "id": "D1", "species": "deer", "tier": "tier1",
+  "lat": 44.86674, "lon": -64.20848, "score": 71.2,
+  "access_m": 310, "haul_m": 420, "slope_deg": 6.1, "canopy_height_m": 11.4, "canopy_frac": 0.62,
+  "elevation_m": 182.3, "water_m": 140, "loss_year": null,
+  "factors": {"cut_edge": {"value": 0.8, "weight": 25, "points": 20.0}, "...": {}}
+}
+```
+`points` is the factor's contribution to the 0–100 score, so the factor
+points add up to `score` within rounding (each is rounded to 0.1). Deer spots carry `tier`: `tier1`, `tier2` or `between`.
+
+## Layers
+`crown_cluster` (parcels), `crown_cluster_outline`, `access`, `roads`, `forest_stands`, `spots`.
+
+## Rasters
+`dem`, `chm`, `canopy_frac`, `slope_deg`, `loss_year` (calendar year, 0 = none),
+`access_dist`, `haul_dist` (flat-equivalent metres), `water_dist`,
+`score_deer`, `score_bear`, and `factor_<species>_<name>` (0–1) for every factor.
+The factor rasters are kept so any point, not only the top spots, can be explained without re-running.
+
+## Cache
+```
+cache/
+  lidar/{dem,chm}/<sheet>_<project>.tif     immutable, never refreshed
+  hansen/<version>/<tile>/<window-key>.tif  immutable
+  ns/<layer>/<extent-key>.geojson           NS vector layers; .meta.json holds fetched_at
+```
+`--refresh` re-fetches the NS vector layers (they change); LiDAR and Hansen are never re-downloaded.
+Location: `--cache-dir`, else `$CROWNSCOUT_CACHE`, else `./cache`.

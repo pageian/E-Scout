@@ -1,0 +1,136 @@
+"""Provincial LiDAR DEM / CHM tiles via the NSGI DDS DownloadFileByReference endpoint.
+
+Tiles are 1 m GeoTIFFs on 1:10,000 map sheets, indexed by the
+ELEV_LIDAR_ELEVATION_UT83 "10K Derived Products" layer. Each download is a zip
+(~200-250 MB per sheet per product). Only the .tif is kept in the cache.
+"""
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import rasterio
+from rasterio.enums import Resampling
+from rasterio.warp import reproject
+from rasterio.windows import from_bounds
+from rasterio.coords import BoundingBox
+
+from ..cache import Cache
+from ..geo import WORK_CRS, Grid
+from . import arcgis
+
+DDS_URL = "https://nsgi.novascotia.ca/WSF_DDS/DDS.svc/DownloadFileByReference"
+# Public key embedded in the NSGI elevation data locator (js/config/config.js).
+DDS_KEY = "QMHwxM8b2cYjnVLG"
+DATASET_IDS = {"DEM": "100", "CHM": "98", "DSM": "96", "RAW_DEM": "92", "HILL": "99"}
+
+
+def _prop(props: dict, suffix: str):
+    for k, v in props.items():
+        if k.split(".")[-1] == suffix:
+            return v
+    return None
+
+
+def sheets_for(cache: Cache, grid: Grid, product: str, year: int) -> list[tuple[str, int]]:
+    fc = arcgis.fetch(cache, "lidar_10k_products", grid.bounds)
+    out = set()
+    for f in fc["features"]:
+        p = f["properties"]
+        if _prop(p, "PRODTYPE") == product and str(_prop(p, "YEARDATE")) == str(year):
+            out.add((_prop(p, "SHEETNUMB"), int(_prop(p, "PROJNUMB"))))
+    return sorted(out)
+
+
+def download(cache: Cache, product: str, sheet: str, proj: int) -> Path:
+    ref = f"{sheet}_{proj}"
+    dest = cache.path("lidar", product.lower(), f"{ref}.tif")
+    url = f"{DDS_URL}?DATASET_ID={DATASET_IDS[product]}&REF_ID={ref}"
+    if cache.have_file(f"lidar_{product.lower()}", dest, url):
+        return dest
+    r = cache.http_get(DDS_URL, {"tkey": DDS_KEY, "DATASET_ID": DATASET_IDS[product], "REF_ID": ref}, stream=True, timeout=600)
+    part = dest.with_suffix(".part")
+    with tempfile.NamedTemporaryFile(suffix=".zip", dir=dest.parent, delete=False) as tmp:
+        tmp_path = Path(tmp.name)
+    try:
+        with open(tmp_path, "wb") as f:
+            for chunk in r.iter_content(1 << 20):
+                f.write(chunk)
+        try:
+            with zipfile.ZipFile(tmp_path) as z:
+                member = next((n for n in z.namelist() if n.lower().endswith(".tif")), None)
+                if member is None:
+                    raise RuntimeError(f"LiDAR {product} download for {ref} has no .tif in it")
+                with z.open(member) as src, open(part, "wb") as out:
+                    shutil.copyfileobj(src, out, 1 << 20)
+        except zipfile.BadZipFile as e:
+            raise RuntimeError(f"LiDAR {product} download for {ref} is not a valid zip: {e}") from e
+        part.replace(dest)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
+    cache.mark_file(f"lidar_{product.lower()}", dest, url)
+    return dest
+
+
+def _mosaic(paths: list[Path], grid: Grid, prep=None) -> np.ndarray:
+    """Average-resample 1 m tiles onto the grid. `prep(arr, nodata)` may transform each
+    full-resolution window (e.g. CHM -> canopy mask) before resampling."""
+    out = np.full(grid.shape, np.nan, dtype="float32")
+    gb = BoundingBox(*grid.bounds)
+    for p in paths:
+        with rasterio.open(p) as src:
+            sb = src.bounds
+            l, b, r, t = max(sb.left, gb.left), max(sb.bottom, gb.bottom), min(sb.right, gb.right), min(sb.top, gb.top)
+            if l >= r or b >= t:
+                continue
+            win = from_bounds(l, b, r, t, src.transform).round_offsets().round_lengths()
+            arr = src.read(1, window=win, masked=True).astype("float32").filled(np.nan)
+            if src.nodata is not None:
+                arr[arr <= -1e30] = np.nan
+            if prep is not None:
+                arr = prep(arr)
+            tile = np.full(grid.shape, np.nan, dtype="float32")
+            reproject(
+                arr,
+                tile,
+                src_transform=src.window_transform(win),
+                src_crs=src.crs,
+                src_nodata=np.nan,
+                dst_transform=grid.transform,
+                dst_crs=WORK_CRS,
+                dst_nodata=np.nan,
+                resampling=Resampling.average,
+            )
+            fill = np.isnan(out) & ~np.isnan(tile)
+            out[fill] = tile[fill]
+    return out
+
+
+def load(cache: Cache, grid: Grid, year: int, canopy_height_m: float, log=print) -> dict[str, np.ndarray]:
+    """Return {'dem', 'chm', 'canopy_frac'} on the grid."""
+    result: dict[str, np.ndarray] = {}
+    for product in ("DEM", "CHM"):
+        sheets = sheets_for(cache, grid, product, year)
+        if not sheets:
+            raise RuntimeError(f"No {year} LiDAR {product} coverage for this area")
+        paths = []
+        for i, (sheet, proj) in enumerate(sheets, 1):
+            log(f"  LiDAR {product} sheet {sheet} ({i}/{len(sheets)})")
+            paths.append(download(cache, product, sheet, proj))
+        if product == "DEM":
+            result["dem"] = _mosaic(paths, grid)
+        else:
+            result["chm"] = _mosaic(paths, grid)
+
+            def canopy(a: np.ndarray) -> np.ndarray:
+                m = (a > canopy_height_m).astype("float32")
+                m[np.isnan(a)] = np.nan
+                return m
+
+            result["canopy_frac"] = _mosaic(paths, grid, prep=canopy)
+    return result

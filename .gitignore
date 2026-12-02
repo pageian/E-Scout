@@ -30,3 +30,12 @@ DerivedData/
 
 # Agent worktrees: isolated git checkouts used for background-agent work.
 .claude/worktrees/
+
+# crownscout: downloaded / generated data
+data/
+rast/
+dl/
+cache/
+runs/
+*.egg-info/
+dist/
