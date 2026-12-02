@@ -18,6 +18,8 @@
 #             1 within near_m, 0 beyond far_m; cells inside the cut get inside_value
 #   slope     1 at or below good_deg, 0 at or above bad_deg
 #   water     distance to water (NSHN): 1 within near_m, 0 beyond far_m
+#   funnel    where terrain funnels deer (see crownscout/terrain.py): the strongest of
+#             rim / draw head / point / bench / saddle / water pinch, each scaled by its w_* value
 #
 # These weights are a first draft, not field-validated. Tune them.
 
@@ -107,6 +109,27 @@ type = "water"
 near_m = 200
 far_m = 800
 weight = 20
+
+[deer.factors.funnel]
+type = "funnel"
+weight = 22
+steep_deg = 12           # steep ground
+rim_max_deg = 7          # gentle ground (slope below this) within rim_dist_m of steep ground is a rim
+rim_dist_m = 30
+tpi_radius_m = 150       # window for topographic position (hollow vs nose)
+draw_tpi = -1            # rim in a hollow: TPI below this is a draw head
+point_tpi = 3            # rim on a nose: TPI above this is a point
+bench_max_deg = 5        # a flat shelf...
+bench_context_deg = 12   # ...in surroundings this steep (mean slope within 75 m)
+saddle_max_deg = 7
+pinch_dist_m = 75        # dry ground this close to two separate water bodies
+pinch_min_ha = 0.5       # ...each at least this big
+w_saddle = 0.7
+w_bench = 0.6
+w_draw_head = 0.65
+w_point = 0.6
+w_rim = 0.45
+w_pinch = 0.65
 
 [bear]
 max_haul_m = 800          # hard cutoff, flat-equivalent metres from access

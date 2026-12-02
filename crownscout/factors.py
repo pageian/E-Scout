@@ -13,6 +13,7 @@ from shapely.geometry import shape
 from shapely.geometry.base import BaseGeometry
 from skimage.graph import MCP_Geometric
 
+from . import terrain
 from .geo import Grid
 
 SOFTWOODS = {"RS", "BS", "WS", "BF", "EH", "WP", "RP", "JP", "TL", "EC", "SP", "XS", "NS"}
@@ -112,6 +113,18 @@ class Inputs:
         return self._dist(m)
 
     @cached_property
+    def water_poly_mask(self) -> np.ndarray:
+        """Water *bodies* (lakes, ponds, wetlands) only; streams are lines and are not bodies."""
+        polys = [(g, 1) for g in self.water if g.geom_type in ("Polygon", "MultiPolygon")]
+        return self._burn(polys, dtype="uint8", all_touched=True).astype(bool)
+
+    def funnel(self, params: dict) -> np.ndarray:
+        key = ("funnel", tuple(sorted(params.items(), key=lambda kv: kv[0])))
+        if key not in self._cache:
+            self._cache[key] = terrain.funnel(self.dem, self.slope_deg, self.water_poly_mask, self.grid.res, params)
+        return self._cache[key]
+
+    @cached_property
     def stand_species(self) -> list[dict[str, float]]:
         return [parse_species(p.get("SPECIES")) for _, p in self.stands]
 
@@ -157,6 +170,8 @@ class Inputs:
             v = ramp_down(np.nan_to_num(self.slope_deg, nan=90.0), float(f["good_deg"]), float(f["bad_deg"]))
         elif t == "water":
             v = ramp_down(self.water_dist, float(f["near_m"]), float(f["far_m"]))
+        elif t == "funnel":
+            v = self.funnel({k: val for k, val in f.items() if k not in ("type", "weight")})
         else:  # validated in config.py
             raise ValueError(t)
         return np.asarray(v, dtype="float32")
