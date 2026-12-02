@@ -49,6 +49,10 @@ def validate(cfg: dict) -> None:
         raise ValueError(
             "deer.tier_order must be a non-empty list of tier1/between/tier2, each at most once "
             f"(a tier left out is never picked), got {order!r}")
+    for k in ("max_hectares", "max_extent_m"):
+        v = cfg.get("area", {}).get(k)
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not v > 0:
+            raise ValueError(f"area.{k} must be a positive number, got {v!r}")
     for sp in ("deer", "bear"):
         factors = cfg.get(sp, {}).get("factors", {})
         if not factors:

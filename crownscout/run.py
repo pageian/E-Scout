@@ -86,8 +86,9 @@ def run(a: RunArgs, log=print) -> Path:
 
     # 1. Study area
     max_ha = float(cfg["area"]["max_hectares"])
+    max_ext = float(cfg["area"]["max_extent_m"])
     if a.polygon is not None:
-        cl = area_mod.from_polygon(a.polygon, max_ha)
+        cl = area_mod.from_polygon(a.polygon, max_ha, max_ext)
         cx, cy = cl.geom.centroid.x, cl.geom.centroid.y
         lon0, lat0 = xy_to_lonlat(cx, cy)
         log(f"Study area: drawn polygon, {cl.hectares:.0f} ha")
@@ -95,7 +96,7 @@ def run(a: RunArgs, log=print) -> Path:
         lat0, lon0 = a.lat, a.lon
         x, y = lonlat_to_xy(a.lon, a.lat)
         if a.radius_m is not None:
-            cl = area_mod.from_radius(x, y, float(a.radius_m), max_ha)
+            cl = area_mod.from_radius(x, y, float(a.radius_m), max_ha, max_ext)
             log(f"Study area: {a.radius_m:.0f} m radius, {cl.hectares:.0f} ha")
         else:
             cc = cfg["cluster"]
