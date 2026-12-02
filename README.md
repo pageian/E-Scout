@@ -1,9 +1,10 @@
 # E-Scout / crownscout
 
-Deer and bear habitat scouting for Nova Scotia Crown land, built from free
-provincial GIS data. Give it a point; it finds the surrounding block of Crown
-parcels, pulls the layers, scores the ground for deer and bear, and writes a
-run directory with ranked spots, rasters and a map.
+Deer and bear habitat scouting for Nova Scotia, built from free provincial GIS
+data. Give it a point (it finds the surrounding block of Crown parcels), a point
+and a radius, or a polygon you drew (Crown or private land). It pulls the layers,
+scores the ground for deer and bear, and writes a run directory with ranked
+spots, rasters and a map.
 
 Roadmap and design discussion live in the GitHub issues (#1 pipeline, #2 run
 format, #3 backend, #4 Flutter client).
@@ -27,7 +28,9 @@ crownscout run --point 44.874363,-64.212509 \
 
 | option | meaning |
 |---|---|
-| `--point LAT,LON` | a point on (or within 500 m of) Crown land |
+| `--point LAT,LON` | a point on (or within 500 m of) Crown land; the study area is the Crown block around it |
+| `--radius-m M` | with `--point`: a circle of this radius instead of the Crown block (works on private land) |
+| `--polygon FILE` | GeoJSON file with one Polygon (coordinates are **lon,lat**): that polygon is the study area, Crown or private. Use instead of `--point`. A MultiPolygon keeps its largest part and says so in the manifest. |
 | `--access-road-near LAT,LON` | the road nearest this point counts as access, grown along connected segments of the same class/name. Repeatable. |
 | `--only-access SEL` | access selector, repeatable: `near:LAT,LON`, `route:N` (numbered highway), `class:XX` (NSRN road class, e.g. `DW` dry-weather resource road) |
 | `--scoring FILE` | scoring override TOML (else `$CROWNSCOUT_SCORING`) |
@@ -36,6 +39,9 @@ crownscout run --point 44.874363,-64.212509 \
 | `--run-id NAME` | run directory name (default timestamp + point) |
 | `--refresh` | re-fetch NS vector layers instead of using cached copies |
 | `--no-map` | skip `map.html` |
+
+Give exactly one of `--point` or `--polygon`. Polygon and radius areas are limited to `area.max_hectares`
+(20,000 ha by default) and must lie in Nova Scotia. They contain no Crown parcels, so the `crown_cluster` layer is empty.
 
 If no access option is given, every NSRN road except tracks and driveways counts as access.
 

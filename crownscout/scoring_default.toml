@@ -28,6 +28,9 @@ version = 1
 resolution_m = 5        # analysis cell size
 buffer_m = 2000         # area beyond the Crown cluster included for distances
 
+[area]
+max_hectares = 20000    # polygon / radius study areas larger than this are refused (LiDAR download size)
+
 [cluster]
 search_radius_m = 4000  # cluster is clipped to this radius around --point
 gap_m = 50              # parcels closer than this are treated as one block

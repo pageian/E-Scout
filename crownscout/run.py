@@ -1,4 +1,6 @@
-"""The pipeline: Crown cluster -> NS layers -> LiDAR -> Hansen -> score -> run directory."""
+"""The pipeline: study area -> NS layers -> LiDAR -> Hansen -> score -> run directory.
+
+The study area is a Crown cluster around a point (default), a drawn polygon, or a radius around a point."""
 
 from __future__ import annotations
 
@@ -14,7 +16,7 @@ from pyproj import Transformer
 from shapely.geometry import mapping
 from shapely.ops import transform as shp_transform
 
-from . import __version__, access as access_mod, cluster as cluster_mod, config as config_mod, mapview
+from . import __version__, access as access_mod, area as area_mod, cluster as cluster_mod, config as config_mod, mapview
 from .cache import Cache
 from .factors import Inputs, geoms
 from .geo import WGS84, WORK_CRS, Grid, lonlat_to_xy, xy_to_lonlat
@@ -35,9 +37,11 @@ _to_wgs = Transformer.from_crs(WORK_CRS, WGS84, always_xy=True).transform
 
 @dataclass
 class RunArgs:
-    lat: float
-    lon: float
     access_selectors: list[str]
+    lat: float | None = None            # the point (Crown cluster, radius); None with a polygon
+    lon: float | None = None
+    polygon: dict | None = None         # GeoJSON Polygon/MultiPolygon geometry in lon/lat
+    radius_m: float | None = None       # with a point: a circle instead of a Crown cluster
     out_dir: Path = Path("runs")
     cache_dir: str | None = None
     scoring: str | None = None
@@ -74,17 +78,35 @@ def _write_raster(path: Path, arr: np.ndarray, grid: Grid, nodata=None) -> None:
 def run(a: RunArgs, log=print) -> Path:
     t0 = time.time()
     cfg, scoring_src = config_mod.load(a.scoring)
+    if a.polygon is not None and (a.lat is not None or a.lon is not None or a.radius_m is not None):
+        raise ValueError("a polygon study area takes no point or radius")
+    if a.polygon is None and (a.lat is None or a.lon is None):
+        raise ValueError("a point or a polygon is required")
     cache = Cache(a.cache_dir, refresh=a.refresh)
-    x, y = lonlat_to_xy(a.lon, a.lat)
 
-    # 1. Crown cluster
-    cc = cfg["cluster"]
-    r = float(cc["search_radius_m"]) + 1000
-    search = Grid(x - r, y - r, x + r, y + r, 1.0)
-    log("Crown land: fetching parcels")
-    crown_fc = crown.fetch(cache, search.bbox_lonlat())
-    cl = cluster_mod.find(crown_fc, x, y, float(cc["search_radius_m"]), float(cc["gap_m"]), float(cc["snap_m"]))
-    log(f"  cluster: {len(cl.parcels)} parcels, {cl.hectares:.0f} ha within {cc['search_radius_m']} m")
+    # 1. Study area
+    max_ha = float(cfg["area"]["max_hectares"])
+    if a.polygon is not None:
+        cl = area_mod.from_polygon(a.polygon, max_ha)
+        cx, cy = cl.geom.centroid.x, cl.geom.centroid.y
+        lon0, lat0 = xy_to_lonlat(cx, cy)
+        log(f"Study area: drawn polygon, {cl.hectares:.0f} ha")
+    else:
+        lat0, lon0 = a.lat, a.lon
+        x, y = lonlat_to_xy(a.lon, a.lat)
+        if a.radius_m is not None:
+            cl = area_mod.from_radius(x, y, float(a.radius_m), max_ha)
+            log(f"Study area: {a.radius_m:.0f} m radius, {cl.hectares:.0f} ha")
+        else:
+            cc = cfg["cluster"]
+            r = float(cc["search_radius_m"]) + 1000
+            search = Grid(x - r, y - r, x + r, y + r, 1.0)
+            log("Crown land: fetching parcels")
+            crown_fc = crown.fetch(cache, search.bbox_lonlat())
+            cl = cluster_mod.find(crown_fc, x, y, float(cc["search_radius_m"]), float(cc["gap_m"]), float(cc["snap_m"]))
+            log(f"  cluster: {len(cl.parcels)} parcels, {cl.hectares:.0f} ha within {cc['search_radius_m']} m")
+    if cl.note:
+        log(f"  note: {cl.note}")
 
     grid = Grid.around(cl.geom.bounds, float(cfg["grid"]["resolution_m"]), float(cfg["grid"]["buffer_m"]))
     log(f"  grid: {grid.width} x {grid.height} cells at {grid.res} m")
@@ -120,7 +142,7 @@ def run(a: RunArgs, log=print) -> Path:
     b_spots = bear_spots(inp, bear, cfg["bear"])
 
     # 5. Write run directory
-    run_id = a.run_id or f"{datetime.now():%Y%m%d-%H%M%S}_{a.lat:.5f}_{a.lon:.5f}"
+    run_id = a.run_id or f"{datetime.now():%Y%m%d-%H%M%S}_{lat0:.5f}_{lon0:.5f}"
     out = Path(a.out_dir) / run_id
     (out / "layers").mkdir(parents=True, exist_ok=True)
     (out / "rasters").mkdir(parents=True, exist_ok=True)
@@ -164,7 +186,11 @@ def run(a: RunArgs, log=print) -> Path:
         "run_id": run_id,
         "created_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "elapsed_s": round(time.time() - t0, 1),
-        "inputs": {"point": {"lat": a.lat, "lon": a.lon}, "access_selectors": a.access_selectors},
+        "inputs": {"point": {"lat": a.lat, "lon": a.lon} if a.lat is not None else None,
+                   "radius_m": a.radius_m, "access_selectors": a.access_selectors},
+        "study_area": {"kind": cl.kind, "hectares": round(cl.hectares, 1), "note": cl.note,
+                       "centroid": {"lat": round(lat0, 6), "lon": round(lon0, 6)},
+                       "geometry": mapping(shp_transform(_to_wgs, cl.geom))},
         "cluster": {"parcels": len(cl.parcels), "hectares": round(cl.hectares, 1), "point_snapped_m": round(cl.snapped_m, 1),
                     "pgpi": sorted({p.get("pgpi") for _, p in cl.parcels if p.get("pgpi")})},
         "access": acc_report,
