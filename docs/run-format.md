@@ -29,6 +29,7 @@ runs/<run-id>/
 | `cluster` | parcel count, hectares (clipped to search radius), PGPI ids, how far the point was snapped. Zero parcels for a polygon or radius run |
 | `access` | what each selector matched |
 | `grid` | CRS, resolution, bounds, size |
+| `lidar` | `requested_year` (null = automatic) and `acquisitions`: the map sheet, year and project used for each sheet |
 | `scoring.config` | the full, merged scoring config used; `override_file` if one was applied |
 | `sources` | every cache entry the run used: kind, path (relative to `cache_root`), source URL, `fetched_at`, cache hit or not |
 | `layers`, `rasters` | name → relative path |

@@ -590,3 +590,71 @@ def test_gitignore_data_dirs_are_anchored():
         return subprocess.run(["git", "check-ignore", "-q", p], cwd=root).returncode == 0
     assert ignored("data/x.geojson") and ignored("cache/a") and ignored("runs/r/manifest.json") and ignored("dist/x")
     assert not ignored("app/lib/data/model.dart") and not ignored("backend/cache/store.py") and not ignored("client/dist/x.js")
+
+
+# -- LiDAR year selection ---------------------------------------------------------------------------
+
+def _idx(*rows):
+    """Fake LiDAR index features: (sheet, product, year, project)."""
+    return {"features": [{"properties": {
+        "MapSheets_10K.SHEETNUMB": s, "LIDAR_Derived_Products.PRODTYPE": pt,
+        "LIDAR_Projects.YEARDATE": y, "LIDAR_Derived_Products.PROJNUMB": pr}} for s, pt, y, pr in rows]}
+
+
+def _plan(monkeypatch, tmp_path, rows, year=0):
+    monkeypatch.setattr(arcgis, "fetch", lambda cache, name, bounds: _idx(*rows))
+    return lidar.plan(Cache(tmp_path), Grid(0, 0, 100, 100, 5), year)
+
+
+def both(sheet, year, proj):
+    return [(sheet, "DEM", year, proj), (sheet, "CHM", year, proj)]
+
+
+def test_plan_takes_the_newest_year_that_has_both_products(monkeypatch, tmp_path):
+    rows = both("A", 2016, 1) + both("A", 2018, 2) + both("A", 2019, 3)
+    assert _plan(monkeypatch, tmp_path, rows) == [("A", 2019, 3)]
+
+
+def test_plan_ignores_a_newer_year_that_only_has_a_dem(monkeypatch, tmp_path):
+    rows = both("A", 2018, 2) + [("A", "DEM", 2019, 3)]            # 2019 has no CHM: canopy would not match
+    assert _plan(monkeypatch, tmp_path, rows) == [("A", 2018, 2)]
+
+
+def test_plan_works_per_sheet_so_years_can_differ(monkeypatch, tmp_path):
+    rows = both("A", 2018, 2) + both("B", 2019, 5)
+    assert _plan(monkeypatch, tmp_path, rows) == [("A", 2018, 2), ("B", 2019, 5)]
+
+
+def test_plan_2019_only_area_works_which_the_old_hardcoded_2018_did_not(monkeypatch, tmp_path):
+    assert _plan(monkeypatch, tmp_path, both("A", 2019, 7)) == [("A", 2019, 7)]
+
+
+def test_plan_forced_year(monkeypatch, tmp_path):
+    rows = both("A", 2016, 1) + both("A", 2019, 3)
+    assert _plan(monkeypatch, tmp_path, rows, year=2016) == [("A", 2016, 1)]
+    with pytest.raises(RuntimeError, match="No 2018 LiDAR.*2016, 2019"):
+        _plan(monkeypatch, tmp_path, rows, year=2018)
+
+
+def test_plan_no_coverage_says_so(monkeypatch, tmp_path):
+    with pytest.raises(RuntimeError, match="outside the LiDAR footprint"):
+        _plan(monkeypatch, tmp_path, [])
+    with pytest.raises(RuntimeError, match="No LiDAR DEM \\+ CHM coverage"):
+        _plan(monkeypatch, tmp_path, [("A", "DEM", 2019, 3)])      # a DEM alone is not usable
+
+
+def test_plan_mismatched_projects_fail_loudly(monkeypatch, tmp_path):
+    rows = [("A", "DEM", 2019, 3), ("A", "CHM", 2019, 4)]
+    with pytest.raises(RuntimeError, match="different projects"):
+        _plan(monkeypatch, tmp_path, rows)
+
+
+def test_lidar_year_config_validation(tmp_path):
+    cfg, _ = config.load(None)
+    assert cfg["lidar"]["year"] == 0
+    for bad in (-1, 2018.5, "2018"):
+        cfg["lidar"]["year"] = bad
+        with pytest.raises(ValueError, match="lidar.year"):
+            config.validate(cfg)
+    cfg["lidar"]["year"] = 2019
+    config.validate(cfg)

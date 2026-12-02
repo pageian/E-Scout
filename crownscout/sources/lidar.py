@@ -1,6 +1,6 @@
 """Provincial LiDAR DEM / CHM tiles via the NSGI DDS DownloadFileByReference endpoint.
 
-Tiles are 1 m GeoTIFFs on 1:10,000 map sheets, indexed by the
+Tiles are 1 m GeoTIFFs on 1:10,000 map sheets (flown 2016-2019, depending on where), indexed by the
 ELEV_LIDAR_ELEVATION_UT83 "10K Derived Products" layer. Each download is a zip
 (~200-250 MB per sheet per product). Only the .tif is kept in the cache.
 """
@@ -42,14 +42,44 @@ def _prop(props: dict, suffix: str):
     return None
 
 
-def sheets_for(cache: Cache, grid: Grid, product: str, year: int) -> list[tuple[str, int]]:
+def available(cache: Cache, grid: Grid) -> dict[str, dict[str, dict[int, int]]]:
+    """{product: {sheet: {year: project}}} for DEM and CHM over the grid, from the provincial index."""
     fc = arcgis.fetch(cache, "lidar_10k_products", grid.bounds)
-    out = set()
+    out: dict[str, dict[str, dict[int, int]]] = {"DEM": {}, "CHM": {}}
     for f in fc["features"]:
         p = f["properties"]
-        if _prop(p, "PRODTYPE") == product and str(_prop(p, "YEARDATE")) == str(year):
-            out.add((_prop(p, "SHEETNUMB"), int(_prop(p, "PROJNUMB"))))
-    return sorted(out)
+        prod, sheet, year, proj = _prop(p, "PRODTYPE"), _prop(p, "SHEETNUMB"), _prop(p, "YEARDATE"), _prop(p, "PROJNUMB")
+        if prod in out and sheet and year and proj:
+            out[prod].setdefault(sheet, {})[int(year)] = int(proj)
+    return out
+
+
+def plan(cache: Cache, grid: Grid, year: int = 0) -> list[tuple[str, int, int]]:
+    """Which acquisition to use for each map sheet: [(sheet, year, project)].
+
+    LiDAR was flown in different years in different places (2016, 2018 and 2019 all exist), so the year
+    cannot be a constant. Per sheet this takes the newest year that has BOTH a DEM and a CHM (the two must
+    match, since canopy height is measured against that ground). `year` forces one year (0 = automatic)."""
+    av = available(cache, grid)
+    sheets = sorted(set(av["DEM"]) | set(av["CHM"]))
+    chosen = []
+    for sheet in sheets:
+        dem, chm = av["DEM"].get(sheet, {}), av["CHM"].get(sheet, {})
+        both = sorted(set(dem) & set(chm))
+        if year:
+            both = [y for y in both if y == year]
+        if both:
+            y = both[-1]
+            if dem[y] != chm[y]:
+                raise RuntimeError(f"LiDAR sheet {sheet} {y}: DEM and CHM come from different projects ({dem[y]} vs {chm[y]})")
+            chosen.append((sheet, y, dem[y]))
+    if not chosen:
+        years = sorted({y for prod in av.values() for ys in prod.values() for y in ys})
+        what = f"{year} " if year else ""
+        raise RuntimeError(
+            f"No {what}LiDAR DEM + CHM coverage for this area"
+            + (f" (the index lists {', '.join(map(str, years))})" if years else " (the index lists none: outside the LiDAR footprint)"))
+    return chosen
 
 
 def download(cache: Cache, product: str, sheet: str, proj: int) -> Path:
@@ -117,16 +147,16 @@ def _mosaic(paths: list[Path], grid: Grid, prep=None) -> np.ndarray:
     return out
 
 
-def load(cache: Cache, grid: Grid, year: int, canopy_height_m: float, log=print) -> dict[str, np.ndarray]:
-    """Return {'dem', 'chm', 'canopy_frac'} on the grid."""
+def load(cache: Cache, grid: Grid, canopy_height_m: float, year: int = 0, log=print) -> tuple[dict[str, np.ndarray], list[dict]]:
+    """Return ({'dem', 'chm', 'canopy_frac'} on the grid, the acquisitions used: [{sheet, year, project}])."""
+    chosen = plan(cache, grid, year)
+    used = [{"sheet": s_, "year": y, "project": p_} for s_, y, p_ in chosen]
+    log(f"  LiDAR: {len(chosen)} map sheets, years {', '.join(map(str, sorted({y for _, y, _ in chosen})))}")
     result: dict[str, np.ndarray] = {}
     for product in ("DEM", "CHM"):
-        sheets = sheets_for(cache, grid, product, year)
-        if not sheets:
-            raise RuntimeError(f"No {year} LiDAR {product} coverage for this area")
         paths = []
-        for i, (sheet, proj) in enumerate(sheets, 1):
-            log(f"  LiDAR {product} sheet {sheet} ({i}/{len(sheets)})")
+        for i, (sheet, y, proj) in enumerate(chosen, 1):
+            log(f"  LiDAR {product} sheet {sheet} {y} ({i}/{len(chosen)})")
             paths.append(download(cache, product, sheet, proj))
         if product == "DEM":
             result["dem"] = _mosaic(paths, grid)
@@ -139,4 +169,4 @@ def load(cache: Cache, grid: Grid, year: int, canopy_height_m: float, log=print)
                 return m
 
             result["canopy_frac"] = _mosaic(paths, grid, prep=canopy)
-    return result
+    return result, used

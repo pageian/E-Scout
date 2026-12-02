@@ -25,7 +25,7 @@ from .sources import arcgis, crown, hansen, lidar
 
 CAVEATS = [
     "Forest inventory (species, crown closure) is photo-interpreted, mostly from ~2012 imagery; stands cut or regrown since then are wrong.",
-    "LiDAR DEM and canopy height are from the 2018 provincial acquisition; canopy has changed where harvesting happened after 2018.",
+    "LiDAR DEM and canopy height are from the provincial acquisitions of 2016-2019 (the years used are in the manifest under `lidar`); canopy has changed where harvesting happened since the flight.",
     "Access comes from the NS Road Network, which can miss new harvest/resource roads. Real access may be closer than shown.",
     "Cut years are Hansen GFC satellite loss detections (30 m); partial cuts and thinning are often missed.",
     "Scoring weights are a draft. They are not field-validated.",
@@ -124,9 +124,9 @@ def run(a: RunArgs, log=print) -> Path:
     log(f"  access: {len(acc)} road segments ({', '.join(r['selector'] for r in acc_report) or 'none'})")
 
     # 3. LiDAR + Hansen
-    log("LiDAR 2018 DEM + CHM")
+    log("LiDAR DEM + CHM")
     canopy_h = float(cfg["deer"]["factors"].get("canopy", {}).get("height_m", 2))
-    ld = lidar.load(cache, grid, 2018, canopy_h, log=log)
+    ld, lidar_used = lidar.load(cache, grid, canopy_h, int(cfg["lidar"]["year"]), log=log)
     log("Hansen loss year")
     loss = hansen.load(cache, grid, cfg["cuts"]["hansen_version"])
 
@@ -197,6 +197,7 @@ def run(a: RunArgs, log=print) -> Path:
         "access": acc_report,
         "grid": {"crs": WORK_CRS, "resolution_m": grid.res, "bounds": grid.bounds, "width": grid.width, "height": grid.height,
                  "bbox_wgs84": grid.bbox_lonlat()},
+        "lidar": {"requested_year": int(cfg["lidar"]["year"]) or None, "acquisitions": lidar_used},
         "scoring": {"override_file": scoring_src, "config": cfg},
         "sources": cache.used,
         "cache_root": str(cache.root),

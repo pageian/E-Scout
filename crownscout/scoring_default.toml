@@ -30,6 +30,9 @@ version = 1
 resolution_m = 5        # analysis cell size
 buffer_m = 2000         # area beyond the Crown cluster included for distances
 
+[lidar]
+year = 0                # 0 = newest year per map sheet that has both a DEM and a CHM; or force one (2016, 2018, 2019)
+
 [area]
 max_hectares = 20000    # polygon / radius study areas larger than this are refused (LiDAR download size)
 max_extent_m = 20000    # ...and so are ones whose bounding box is longer than this on either side (a thin 100 km polygon is small in ha but huge to download).
@@ -117,7 +120,7 @@ type = "funnel"
 # 500 m of access) falls from 31% of cells with no funnel to 20% at weight 10 and 10% at weight 22; the
 # 55 / 70 thresholds were not retuned. Kept modest until the weights are validated in the field.
 weight = 10
-# Calibrated on one real area (Hwy 14, 2 km radius, 5 m grid; median slope 8 deg), aiming for each part to
+# Calibrated on one real area (Hwy 14, 1.5 km radius, 5 m grid; median slope 8 deg), aiming for each part to
 # flag a small, selective share of cells (rim ~7%, saddle ~1.5%) so the funnel discriminates. Check it on flatter
 # and steeper ground before trusting it. The slopes here are on the 5 m grid, smoother than 1 m LiDAR slopes.
 steep_deg = 22           # steep ground
