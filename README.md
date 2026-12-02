@@ -80,7 +80,10 @@ lowering the rest. Factor types: stand softwood fraction, stand species
 fraction (mast: red oak, beech), LiDAR canopy cover, distance to recent cuts,
 slope, distance to water, and (deer) a terrain **funnel** from the LiDAR DEM: rims at the edge of steep
 ground, draw heads, points, benches, saddles and gaps between two lakes (`crownscout/terrain.py`, each part
-weighted by its `w_*` value in the config). **The default weights are a first draft and are not
+weighted by its `w_*` value in the config), and **travel** (`crownscout/travel.py`): least-cost
+routes from bedding (dense softwood cover on gentle ground) to food (recent cuts, mast stands), traced from a
+bedding point every 100 m; cells many routes share score as travel corridors. The routes are also written to
+`layers/routes.geojson`. It is a model of terrain and cover, not observed deer movement. **The default weights are a first draft and are not
 field-validated.**
 
 Rules (defaults):

@@ -23,6 +23,8 @@
 #   water     distance to water (NSHN): 1 within near_m, 0 beyond far_m
 #   funnel    where terrain funnels deer (see crownscout/terrain.py): the strongest of
 #             rim / draw head / point / bench / saddle / water pinch, each scaled by its w_* value
+#   travel    where deer likely walk between bedding and food (see crownscout/travel.py): how many
+#             least-cost bedding-to-food routes share the cell
 #
 # These weights are a first draft, not field-validated. Tune them.
 
@@ -188,3 +190,26 @@ type = "slope"
 good_deg = 12
 bad_deg = 30
 weight = 10
+
+[deer.factors.travel]
+type = "travel"
+# Where deer are likely to walk between bedding and food. Bedding is dense softwood cover on gentle ground away
+# from access; food is recent cuts and mast stands. Routes are the cheapest walks from a bedding point every
+# bed_spacing_m to the nearest food, over a cost that rises on steep ground and in open water. A cell scores
+# by how many routes share it (full at `full_at`). A bonus, like the funnel: it is a small share of cells.
+bonus = 10
+bed_softwood_min = 0.5      # stand softwood fraction
+bed_canopy_min = 0.5        # LiDAR canopy cover fraction
+bed_max_slope_deg = 15
+bed_min_access_m = 100      # bedding is not beside the road
+bed_spacing_m = 100         # one bedding point per this distance
+food_cut_min_age = 3        # years since the Hansen loss
+food_cut_max_age = 15
+food_species = ["RO", "BE"] # mast stands
+food_mast_min = 0.3         # stand fraction of those species for a cell to count as food
+flat_slope_deg = 6          # same walking cost as [haul]
+slope_penalty_per_deg = 0.25
+water_cost = 30             # extra cost per cell in a lake, pond or wetland
+max_route_m = 1500          # routes costing more than this (flat-equivalent metres) are dropped
+smooth_m = 15               # routes are widened by this much
+full_at = 5                 # routes through a cell for a travel value of 1

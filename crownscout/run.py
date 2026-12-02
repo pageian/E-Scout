@@ -179,6 +179,9 @@ def run(a: RunArgs, log=print) -> Path:
             ],
         },
     }
+    route_lines = inp.route_lines()
+    if route_lines:
+        layers["routes"] = _fc_wgs(route_lines)
     for name, fc in layers.items():
         (out / "layers" / f"{name}.geojson").write_text(json.dumps(fc))
 

@@ -22,6 +22,9 @@ FACTOR_PARAMS: dict[str, tuple[str, ...]] = {
     "funnel": ("steep_deg", "rim_max_deg", "rim_dist_m", "tpi_radius_m", "draw_tpi", "point_tpi",
                "bench_max_deg", "bench_context_deg", "saddle_max_deg", "saddle_min_curvature", "pinch_dist_m", "pinch_min_ha",
                "w_saddle", "w_bench", "w_draw_head", "w_point", "w_rim", "w_pinch"),
+    "travel": ("bed_softwood_min", "bed_canopy_min", "bed_max_slope_deg", "bed_min_access_m", "bed_spacing_m",
+               "food_cut_min_age", "food_cut_max_age", "food_mast_min", "flat_slope_deg", "slope_penalty_per_deg",
+               "water_cost", "max_route_m", "smooth_m", "full_at"),
 }
 FACTOR_TYPES = set(FACTOR_PARAMS)
 
@@ -142,10 +145,21 @@ def validate(cfg: dict) -> None:
                 for k, v in f.items():
                     if k.startswith("w_") and not (_num(v) and 0 <= v <= 1):
                         raise ValueError(f"{where}.{k} must be a number from 0 to 1, got {v!r}")
-            if t == "species":
-                codes = f.get("species")
+            if t == "travel":
+                for k in ("bed_spacing_m", "max_route_m", "full_at"):
+                    if not f[k] > 0:
+                        raise ValueError(f"{where}.{k} must be positive, got {f[k]!r}")
+                for k in ("bed_softwood_min", "bed_canopy_min", "food_mast_min"):
+                    if not 0 <= f[k] <= 1:
+                        raise ValueError(f"{where}.{k} must be from 0 to 1, got {f[k]!r}")
+                for k in ("smooth_m", "water_cost", "slope_penalty_per_deg", "bed_min_access_m"):
+                    if f[k] < 0:
+                        raise ValueError(f"{where}.{k} must not be negative, got {f[k]!r}")
+            if t in ("species", "travel"):
+                key = "species" if t == "species" else "food_species"
+                codes = f.get(key)
                 if not isinstance(codes, list) or not codes or not all(isinstance(c, str) and c for c in codes):
-                    raise ValueError(f"{where}: a 'species' factor needs a non-empty list of species codes, got {codes!r}")
+                    raise ValueError(f"{where}: a {t!r} factor needs a non-empty list of species codes in {key!r}, got {codes!r}")
                 if "full_at" in f and not (_num(f["full_at"]) and f["full_at"] > 0):
                     raise ValueError(f"{where}.full_at must be a positive number, got {f['full_at']!r}")
         if sum(float(f.get("weight", 0)) for f in factors.values() if "bonus" not in f) <= 0:

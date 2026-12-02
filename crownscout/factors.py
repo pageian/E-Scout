@@ -13,7 +13,7 @@ from shapely.geometry import shape
 from shapely.geometry.base import BaseGeometry
 from skimage.graph import MCP_Geometric
 
-from . import terrain
+from . import terrain, travel
 from .geo import Grid
 
 SOFTWOODS = {"RS", "BS", "WS", "BF", "EH", "WP", "RP", "JP", "TL", "EC", "SP", "XS", "NS"}
@@ -124,6 +124,25 @@ class Inputs:
             self._cache[key] = terrain.funnel(self.dem, self.slope_deg, self.water_poly_mask, self.grid.res, params)
         return self._cache[key]
 
+    def travel(self, params: dict) -> tuple[np.ndarray, list]:
+        """(density 0..1, route paths) for bedding-to-food travel (see travel.py)."""
+        key = ("travel", repr(sorted(params.items(), key=lambda kv: kv[0])))
+        if key not in self._cache:
+            p = params
+            bed = travel.bedding_mask(self.softwood_frac, self.canopy_frac, self.slope_deg, self.access_dist, p)
+            food = (self.cut_mask(int(p["food_cut_min_age"]), int(p["food_cut_max_age"]))
+                    | (self.species_frac(p["food_species"]) >= p["food_mast_min"]))
+            cost = travel.cost_surface(self.slope_deg, self.water_poly_mask, p)
+            counts, paths = travel.routes(cost, bed, food, self.cluster_mask, self.grid.res, p)
+            self._cache[key] = (travel.density(counts, self.grid.res, p), paths)
+        return self._cache[key]
+
+    def route_lines(self) -> list:
+        """Routes from the first travel factor computed, as (line, properties) in the working CRS."""
+        for k, (_, paths) in ((k, v) for k, v in self._cache.items() if k[0] == "travel"):
+            return travel.path_lines(paths, self.grid)
+        return []
+
     @cached_property
     def stand_species(self) -> list[dict[str, float]]:
         return [parse_species(p.get("SPECIES")) for _, p in self.stands]
@@ -172,6 +191,8 @@ class Inputs:
             v = ramp_down(self.water_dist, float(f["near_m"]), float(f["far_m"]))
         elif t == "funnel":
             v = self.funnel({k: val for k, val in f.items() if k not in ("type", "weight", "bonus")})
+        elif t == "travel":
+            v = self.travel({k: val for k, val in f.items() if k not in ("type", "weight", "bonus")})[0]
         else:  # validated in config.py
             raise ValueError(t)
         return np.asarray(v, dtype="float32")
