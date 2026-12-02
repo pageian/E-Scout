@@ -1,6 +1,6 @@
 """Deer travel density: least-cost routes from bedding to food, counted per cell.
 
-Bedding is dense softwood cover on gentle ground away from access; food is recent cuts and mast stands.
+Bedding is dense softwood on gentle ground away from access; food is recent cuts and mast stands.
 From a bedding point every `bed_spacing_m`, the cheapest walk to the nearest food is traced over a cost
 surface (steep ground and open water cost more). Cells many routes share are where deer are likely to pass.
 This is a model of terrain and cover, not of observed deer movement.
@@ -14,10 +14,10 @@ from shapely.geometry import LineString
 from skimage.graph import MCP_Geometric
 
 
-def bedding_mask(softwood: np.ndarray, canopy_frac: np.ndarray, slope_deg: np.ndarray,
-                 access_dist: np.ndarray, p: dict) -> np.ndarray:
-    return ((softwood >= p["bed_softwood_min"]) & (np.nan_to_num(canopy_frac, nan=0.0) >= p["bed_canopy_min"])
-            & (np.nan_to_num(slope_deg, nan=90.0) <= p["bed_max_slope_deg"]) & (access_dist >= p["bed_min_access_m"]))
+def bedding_mask(cd: np.ndarray, slope_deg: np.ndarray, access_dist: np.ndarray, p: dict) -> np.ndarray:
+    """Bedding: dense softwood around the cell (cd, see cover.py), gentle ground, away from access."""
+    return ((cd >= p["bed_cd_min"]) & (np.nan_to_num(slope_deg, nan=90.0) <= p["bed_max_slope_deg"])
+            & (access_dist >= p["bed_min_access_m"]))
 
 
 def cost_surface(slope_deg: np.ndarray, water_bodies: np.ndarray, p: dict) -> np.ndarray:

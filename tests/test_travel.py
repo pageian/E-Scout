@@ -85,10 +85,10 @@ def test_density_scales_to_full_at_and_widens_routes():
 
 
 def test_bedding_mask_uses_every_condition():
-    sw = np.array([[0.9, 0.9, 0.9, 0.9, 0.2]]); cf = np.array([[0.9, 0.9, 0.9, 0.1, 0.9]])
-    sl = np.array([[5, 5, 30, 5, 5]]); ad = np.array([[500, 10, 500, 500, 500]])
-    m = travel.bedding_mask(sw, cf, sl, ad, params())
-    assert m.tolist() == [[True, False, False, False, False]]
+    cd = np.array([[0.9, 0.9, 0.9, 0.2]])
+    sl = np.array([[5, 5, 30, 5]]); ad = np.array([[500, 10, 500, 500]])
+    m = travel.bedding_mask(cd, sl, ad, params())
+    assert m.tolist() == [[True, False, False, False]]       # fine; too close to access; too steep; not enough dense softwood
 
 
 def test_path_lines_are_simplified_with_length():
@@ -101,7 +101,7 @@ def test_travel_config_validation():
     cfg, _ = config.load(None)
     config.validate(cfg)
     t = cfg["deer"]["factors"]["travel"]
-    for key, bad in (("bed_spacing_m", 0), ("full_at", -1), ("bed_canopy_min", 1.5), ("water_cost", -1), ("food_species", [])):
+    for key, bad in (("bed_spacing_m", 0), ("full_at", -1), ("bed_cd_min", 1.5), ("bed_dense_radius_m", 0), ("water_cost", -1), ("food_species", [])):
         old = t[key]; t[key] = bad
         with pytest.raises(ValueError, match=key):
             config.validate(cfg)
@@ -126,7 +126,7 @@ def test_inputs_travel_factor_and_route_lines():
     assert inp.route_lines() == []                            # nothing until the factor has been computed
     cfg, _ = config.load(None)
     f = dict(cfg["deer"]["factors"]["travel"])
-    f.update(bed_min_access_m=20, bed_spacing_m=30)           # lattice every 3 cells, so bedding columns 3, 6, 9 start routes
+    f.update(bed_min_access_m=20, bed_spacing_m=30, bed_dense_radius_m=20, bed_cd_min=0.5)           # lattice every 3 cells, so bedding columns 3, 6, 9 start routes
     v = inp.factor(f)
     assert v.shape == g.shape and v.max() > 0 and v[:, 5:25].sum() > 0 and v[:, 35:].sum() == 0
     lines = inp.route_lines()
