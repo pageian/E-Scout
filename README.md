@@ -49,6 +49,8 @@ If no access option is given, every NSRN road except tracks and driveways counts
 
 Output format: [docs/run-format.md](docs/run-format.md). Open `runs/<id>/map.html` in a browser for a quick look.
 
+LiDAR was flown in different years in different places, so each map sheet uses the newest year that has both a DEM and a CHM (`lidar.year` in the config forces one year; the years used are in the manifest).
+
 The first run in an area downloads LiDAR: roughly 200–250 MB per 1:10k map sheet per product (DEM and CHM).
 Later runs in the same area reuse the cache.
 
@@ -61,7 +63,7 @@ Later runs in the same area reuse the cache.
 | Forest inventory stands | `nsgiwa.novascotia.ca`, `FOR/FOR_Forest_UT83` layer 0 |
 | Water (lines + lakes/swamps) | `nsgiwa.novascotia.ca`, `WTR/WTR_NSHN_UT83` layers 11, 16 |
 | LiDAR tile index | `nsgiwa.novascotia.ca`, `ELEV/ELEV_LIDAR_ELEVATION_UT83` layer 3 |
-| LiDAR DEM + CHM (2018, 1 m) | NSGI DDS `WSF_DDS/DDS.svc/DownloadFileByReference` (dataset 100 = DEM, 98 = CHM) |
+| LiDAR DEM + CHM (2016–2019 depending on location, 1 m) | NSGI DDS `WSF_DDS/DDS.svc/DownloadFileByReference` (dataset 100 = DEM, 98 = CHM) |
 | Cut years | Hansen Global Forest Change v1.12 loss year (2001–2024), Google Cloud Storage |
 
 ## Scoring
@@ -95,7 +97,7 @@ Distances to access are straight-line for deer tiers and slope-weighted for bear
 ## Known caveats
 
 - **Forest inventory is old.** Species and crown closure are photo-interpreted, mostly from ~2012 imagery. Anything cut or regrown since is wrong in the inventory.
-- **LiDAR is from 2018.** Canopy height doesn't reflect harvests after 2018.
+- **LiDAR is from 2016–2019**, depending on where. Canopy height doesn't reflect harvests after the flight; the years used are in each run's manifest.
 - **Roads may miss new harvest roads.** The NS Road Network lags behind new resource roads, so real access can be closer than the tool thinks, which shifts tiers and bear haul.
 - Hansen loss is 30 m satellite detection. It catches clearcuts, often misses partial cuts and thinning.
 - Crown Land boundaries are approximate. Confirm on the ground and check current hunting regulations.

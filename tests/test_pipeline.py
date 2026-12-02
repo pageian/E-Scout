@@ -590,3 +590,127 @@ def test_gitignore_data_dirs_are_anchored():
         return subprocess.run(["git", "check-ignore", "-q", p], cwd=root).returncode == 0
     assert ignored("data/x.geojson") and ignored("cache/a") and ignored("runs/r/manifest.json") and ignored("dist/x")
     assert not ignored("app/lib/data/model.dart") and not ignored("backend/cache/store.py") and not ignored("client/dist/x.js")
+
+
+# -- LiDAR year selection ---------------------------------------------------------------------------
+
+def _idx(*rows):
+    """Fake LiDAR index features: (sheet, product, year, project)."""
+    return {"features": [{"properties": {
+        "MapSheets_10K.SHEETNUMB": s, "LIDAR_Derived_Products.PRODTYPE": pt,
+        "LIDAR_Projects.YEARDATE": y, "LIDAR_Derived_Products.PROJNUMB": pr}} for s, pt, y, pr in rows]}
+
+
+def _plan(monkeypatch, tmp_path, rows, year=0):
+    monkeypatch.setattr(arcgis, "fetch", lambda cache, name, bounds: _idx(*rows))
+    return lidar.plan(Cache(tmp_path), Grid(0, 0, 100, 100, 5), year)
+
+
+def both(sheet, year, proj):
+    return [(sheet, "DEM", year, proj), (sheet, "CHM", year, proj)]
+
+
+def test_plan_takes_the_newest_year_that_has_both_products(monkeypatch, tmp_path):
+    rows = both("A", 2016, 1) + both("A", 2018, 2) + both("A", 2019, 3)
+    assert _plan(monkeypatch, tmp_path, rows) == [("A", 2019, 3)]
+
+
+def test_plan_ignores_a_newer_year_that_only_has_a_dem(monkeypatch, tmp_path):
+    rows = both("A", 2018, 2) + [("A", "DEM", 2019, 3)]            # 2019 has no CHM: canopy would not match
+    assert _plan(monkeypatch, tmp_path, rows) == [("A", 2018, 2)]
+
+
+def test_plan_works_per_sheet_so_years_can_differ(monkeypatch, tmp_path):
+    rows = both("A", 2018, 2) + both("B", 2019, 5)
+    assert _plan(monkeypatch, tmp_path, rows) == [("A", 2018, 2), ("B", 2019, 5)]
+
+
+def test_plan_2019_only_area_works_which_the_old_hardcoded_2018_did_not(monkeypatch, tmp_path):
+    assert _plan(monkeypatch, tmp_path, both("A", 2019, 7)) == [("A", 2019, 7)]
+
+
+def test_plan_forced_year(monkeypatch, tmp_path):
+    rows = both("A", 2016, 1) + both("A", 2019, 3)
+    assert _plan(monkeypatch, tmp_path, rows, year=2016) == [("A", 2016, 1)]
+    with pytest.raises(RuntimeError, match="No 2018 LiDAR.*2016, 2019"):
+        _plan(monkeypatch, tmp_path, rows, year=2018)
+
+
+def test_plan_no_coverage_says_so(monkeypatch, tmp_path):
+    with pytest.raises(RuntimeError, match="outside the LiDAR footprint"):
+        _plan(monkeypatch, tmp_path, [])
+    with pytest.raises(RuntimeError, match="No LiDAR DEM \\+ CHM coverage"):
+        _plan(monkeypatch, tmp_path, [("A", "DEM", 2019, 3)])      # a DEM alone is not usable
+
+
+def test_plan_reports_skipped_sheets_instead_of_dropping_them_silently(monkeypatch, tmp_path):
+    rows = both("A", 2019, 3) + [("B", "DEM", 2019, 4)] + both("C", 2016, 5)
+    monkeypatch.setattr(arcgis, "fetch", lambda cache, name, bounds: _idx(*rows))
+    skipped = []
+    chosen = lidar.plan(Cache(tmp_path), Grid(0, 0, 100, 100, 5), 0, skipped)
+    assert [c[0] for c in chosen] == ["A", "C"]
+    assert [s["sheet"] for s in skipped] == ["B"] and "CHM none" in skipped[0]["reason"]
+    skipped = []
+    chosen = lidar.plan(Cache(tmp_path), Grid(0, 0, 100, 100, 5), 2019, skipped)       # forced year: C has only 2016
+    assert [c[0] for c in chosen] == ["A"]
+    assert {s["sheet"] for s in skipped} == {"B", "C"}
+    assert "no 2019 DEM + CHM (has 2016)" in [s for s in skipped if s["sheet"] == "C"][0]["reason"]
+
+
+def test_load_logs_a_warning_for_each_skipped_sheet(monkeypatch, tmp_path):
+    rows = both("A", 2019, 3) + [("B", "DEM", 2019, 4)]
+    monkeypatch.setattr(arcgis, "fetch", lambda cache, name, bounds: _idx(*rows))
+    monkeypatch.setattr(lidar, "download", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("stop after the plan")))
+    msgs = []
+    with pytest.raises(RuntimeError, match="stop after the plan"):
+        lidar.load(Cache(tmp_path), Grid(0, 0, 100, 100, 5), 2.0, 0, log=msgs.append)
+    assert any("WARNING" in m and "B" in m and "hole" in m for m in msgs)
+
+
+def test_plan_mismatched_projects_fail_loudly(monkeypatch, tmp_path):
+    rows = [("A", "DEM", 2019, 3), ("A", "CHM", 2019, 4)]
+    with pytest.raises(RuntimeError, match="different projects"):
+        _plan(monkeypatch, tmp_path, rows)
+
+
+def test_lidar_year_config_validation(tmp_path):
+    cfg, _ = config.load(None)
+    assert cfg["lidar"]["year"] == 0
+    for bad in (-1, 2018.5, "2018"):
+        cfg["lidar"]["year"] = bad
+        with pytest.raises(ValueError, match="lidar.year"):
+            config.validate(cfg)
+    cfg["lidar"]["year"] = 2019
+    config.validate(cfg)
+
+
+# -- LiDAR coverage gaps and cache-key safety ------------------------------------------------------------
+
+def test_available_refuses_a_project_listed_under_two_years(monkeypatch, tmp_path):
+    rows = [("A", "DEM", 2018, 201801), ("A", "CHM", 2018, 201801), ("B", "DEM", 2019, 201801)]
+    monkeypatch.setattr(arcgis, "fetch", lambda cache, name, bounds: _idx(*rows))
+    with pytest.raises(RuntimeError, match="project 201801 under two years"):
+        lidar.available(Cache(tmp_path), Grid(0, 0, 100, 100, 5))
+
+
+def test_available_non_numeric_year_is_a_clear_error(monkeypatch, tmp_path):
+    monkeypatch.setattr(arcgis, "fetch", lambda cache, name, bounds: _idx(("A", "DEM", "n/a", 1)))
+    with pytest.raises(RuntimeError, match="non-numeric"):
+        lidar.available(Cache(tmp_path), Grid(0, 0, 100, 100, 5))
+
+
+def test_coverage_gap_and_check():
+    dem = np.ones((10, 10), "float32")
+    mask = np.ones((10, 10), bool)
+    assert lidar.coverage_gap(dem, mask) == 0
+    assert lidar.coverage_warning(0.0, []) is None
+    dem[:, :3] = np.nan                                     # 30% of the area has no DEM
+    gap = lidar.coverage_gap(dem, mask)
+    assert gap == pytest.approx(0.3)
+    half = mask.copy(); half[:, 5:] = False                 # only the left half is the study area: 60% missing
+    assert lidar.coverage_gap(dem, half) == pytest.approx(0.6)
+    outside = mask.copy(); outside[:, :3] = False           # holes outside the study area do not count
+    assert lidar.coverage_gap(dem, outside) == 0
+    msg = lidar.coverage_warning(gap, [{"sheet": "B", "reason": "x"}])      # a warning, never an error
+    assert "30.0% of the study area has no LiDAR DEM" in msg and "B" in msg
+    assert lidar.coverage_gap(dem, np.zeros((10, 10), bool)) == 1.0       # empty study area: treat as no coverage

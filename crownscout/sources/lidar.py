@@ -1,6 +1,6 @@
 """Provincial LiDAR DEM / CHM tiles via the NSGI DDS DownloadFileByReference endpoint.
 
-Tiles are 1 m GeoTIFFs on 1:10,000 map sheets, indexed by the
+Tiles are 1 m GeoTIFFs on 1:10,000 map sheets (flown 2016-2019, depending on where), indexed by the
 ELEV_LIDAR_ELEVATION_UT83 "10K Derived Products" layer. Each download is a zip
 (~200-250 MB per sheet per product). Only the .tif is kept in the cache.
 """
@@ -42,14 +42,81 @@ def _prop(props: dict, suffix: str):
     return None
 
 
-def sheets_for(cache: Cache, grid: Grid, product: str, year: int) -> list[tuple[str, int]]:
+def available(cache: Cache, grid: Grid) -> dict[str, dict[str, dict[int, int]]]:
+    """{product: {sheet: {year: project}}} for DEM and CHM over the grid, from the provincial index."""
     fc = arcgis.fetch(cache, "lidar_10k_products", grid.bounds)
-    out = set()
+    out: dict[str, dict[str, dict[int, int]]] = {"DEM": {}, "CHM": {}}
+    proj_year: dict[int, int] = {}
     for f in fc["features"]:
         p = f["properties"]
-        if _prop(p, "PRODTYPE") == product and str(_prop(p, "YEARDATE")) == str(year):
-            out.add((_prop(p, "SHEETNUMB"), int(_prop(p, "PROJNUMB"))))
-    return sorted(out)
+        prod, sheet, year, proj = _prop(p, "PRODTYPE"), _prop(p, "SHEETNUMB"), _prop(p, "YEARDATE"), _prop(p, "PROJNUMB")
+        if prod in out and sheet and year and proj:
+            try:
+                year, proj = int(year), int(proj)
+            except (TypeError, ValueError):
+                raise RuntimeError(f"LiDAR index has a non-numeric year or project for sheet {sheet}: {year!r}, {proj!r}") from None
+            # Tiles are cached as <sheet>_<project>.tif, so a project number must identify one year. In the
+            # real index projects are numbered YYYYNN (201901 = 2019); fail loudly if that ever stops being true.
+            if proj_year.setdefault(proj, year) != year:
+                raise RuntimeError(f"LiDAR index lists project {proj} under two years ({proj_year[proj]} and {year}); "
+                                   "the cache key (sheet + project) would mix them up")
+            out[prod].setdefault(sheet, {})[year] = proj
+    return out
+
+
+def coverage_gap(dem: np.ndarray, study_mask: np.ndarray) -> float:
+    """Fraction of study-area cells with no DEM (a skipped sheet, or a gap in the acquisition)."""
+    n = int(study_mask.sum())
+    return float(np.isnan(dem[study_mask]).sum() / n) if n else 1.0
+
+
+def coverage_warning(gap: float, skipped: list[dict]) -> str | None:
+    """A warning to show when part of the study area has no LiDAR (None if it is complete). Never stops a run."""
+    if gap <= 0:
+        return None
+    why = f" (skipped sheets: {', '.join(s['sheet'] for s in skipped)})" if skipped else ""
+    return (f"{gap:.1%} of the study area has no LiDAR DEM{why}; slope, canopy and terrain scores are "
+            "missing there, so spots in or near that part are unreliable.")
+
+
+def plan(cache: Cache, grid: Grid, year: int = 0, skipped: list | None = None) -> list[tuple[str, int, int]]:
+    """Which acquisition to use for each map sheet: [(sheet, year, project)].
+
+    LiDAR was flown in different years in different places (2016, 2018 and 2019 all exist), so the year
+    cannot be a constant. Per sheet this takes the newest year that has BOTH a DEM and a CHM (the two must
+    match, since canopy height is measured against that ground). `year` forces one year (0 = automatic).
+
+    A sheet with no usable DEM + CHM pair is left out, which leaves a hole in the rasters; if `skipped` is
+    given, each such sheet is appended to it as {"sheet", "reason"} so the caller can say so."""
+    av = available(cache, grid)
+    sheets = sorted(set(av["DEM"]) | set(av["CHM"]))
+    chosen = []
+    for sheet in sheets:
+        dem, chm = av["DEM"].get(sheet, {}), av["CHM"].get(sheet, {})
+        both = sorted(set(dem) & set(chm))
+        if year:
+            both = [y for y in both if y == year]
+        if both:
+            y = both[-1]
+            if dem[y] != chm[y]:
+                raise RuntimeError(f"LiDAR sheet {sheet} {y}: DEM and CHM come from different projects ({dem[y]} vs {chm[y]})")
+            chosen.append((sheet, y, dem[y]))
+        elif skipped is not None:
+            have = sorted(set(dem) | set(chm))
+            if year and set(dem) & set(chm) and year not in set(dem) & set(chm):
+                reason = f"no {year} DEM + CHM (has {', '.join(map(str, sorted(set(dem) & set(chm))))})"
+            elif have:
+                reason = f"no year with both a DEM and a CHM (DEM {sorted(dem) or 'none'}, CHM {sorted(chm) or 'none'})"
+            else:
+                reason = "no LiDAR products"
+            skipped.append({"sheet": sheet, "reason": reason})
+    if not chosen:
+        years = sorted({y for prod in av.values() for ys in prod.values() for y in ys})
+        what = f"{year} " if year else ""
+        raise RuntimeError(
+            f"No {what}LiDAR DEM + CHM coverage for this area"
+            + (f" (the index lists {', '.join(map(str, years))})" if years else " (the index lists none: outside the LiDAR footprint)"))
+    return chosen
 
 
 def download(cache: Cache, product: str, sheet: str, proj: int) -> Path:
@@ -117,16 +184,20 @@ def _mosaic(paths: list[Path], grid: Grid, prep=None) -> np.ndarray:
     return out
 
 
-def load(cache: Cache, grid: Grid, year: int, canopy_height_m: float, log=print) -> dict[str, np.ndarray]:
-    """Return {'dem', 'chm', 'canopy_frac'} on the grid."""
+def load(cache: Cache, grid: Grid, canopy_height_m: float, year: int = 0, log=print) -> tuple[dict[str, np.ndarray], dict]:
+    """Return ({'dem', 'chm', 'canopy_frac'} on the grid, {"acquisitions": [{sheet, year, project}],
+    "skipped_sheets": [{sheet, reason}]}). Skipped sheets leave NaN holes in the rasters; they are logged."""
+    skipped: list[dict] = []
+    chosen = plan(cache, grid, year, skipped)
+    used = {"acquisitions": [{"sheet": s_, "year": y, "project": p_} for s_, y, p_ in chosen], "skipped_sheets": skipped}
+    for sk in skipped:
+        log(f"  WARNING: LiDAR sheet {sk['sheet']} skipped, so there is a hole in the DEM/CHM there: {sk['reason']}")
+    log(f"  LiDAR: {len(chosen)} map sheets, years {', '.join(map(str, sorted({y for _, y, _ in chosen})))}")
     result: dict[str, np.ndarray] = {}
     for product in ("DEM", "CHM"):
-        sheets = sheets_for(cache, grid, product, year)
-        if not sheets:
-            raise RuntimeError(f"No {year} LiDAR {product} coverage for this area")
         paths = []
-        for i, (sheet, proj) in enumerate(sheets, 1):
-            log(f"  LiDAR {product} sheet {sheet} ({i}/{len(sheets)})")
+        for i, (sheet, y, proj) in enumerate(chosen, 1):
+            log(f"  LiDAR {product} sheet {sheet} {y} ({i}/{len(chosen)})")
             paths.append(download(cache, product, sheet, proj))
         if product == "DEM":
             result["dem"] = _mosaic(paths, grid)
@@ -139,4 +210,4 @@ def load(cache: Cache, grid: Grid, year: int, canopy_height_m: float, log=print)
                 return m
 
             result["canopy_frac"] = _mosaic(paths, grid, prep=canopy)
-    return result
+    return result, used
