@@ -21,7 +21,7 @@ def _run(ns: argparse.Namespace) -> int:
     if ns.radius_m is not None and ns.point is None:
         raise ValueError("--radius-m goes with --point")
     lat = lon = polygon = None
-    if ns.polygon:
+    if ns.polygon is not None:
         from .area import load_polygon
         polygon = load_polygon(ns.polygon)
     else:

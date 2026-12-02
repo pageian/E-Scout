@@ -78,20 +78,20 @@ def _write_raster(path: Path, arr: np.ndarray, grid: Grid, nodata=None) -> None:
 def run(a: RunArgs, log=print) -> Path:
     t0 = time.time()
     cfg, scoring_src = config_mod.load(a.scoring)
+    if a.polygon is not None and (a.lat is not None or a.lon is not None or a.radius_m is not None):
+        raise ValueError("a polygon study area takes no point or radius")
+    if a.polygon is None and (a.lat is None or a.lon is None):
+        raise ValueError("a point or a polygon is required")
     cache = Cache(a.cache_dir, refresh=a.refresh)
 
     # 1. Study area
     max_ha = float(cfg["area"]["max_hectares"])
     if a.polygon is not None:
-        if a.lat is not None or a.lon is not None or a.radius_m is not None:
-            raise ValueError("a polygon study area takes no point or radius")
         cl = area_mod.from_polygon(a.polygon, max_ha)
         cx, cy = cl.geom.centroid.x, cl.geom.centroid.y
         lon0, lat0 = xy_to_lonlat(cx, cy)
         log(f"Study area: drawn polygon, {cl.hectares:.0f} ha")
     else:
-        if a.lat is None or a.lon is None:
-            raise ValueError("a point or a polygon is required")
         lat0, lon0 = a.lat, a.lon
         x, y = lonlat_to_xy(a.lon, a.lat)
         if a.radius_m is not None:

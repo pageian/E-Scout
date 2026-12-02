@@ -375,3 +375,35 @@ def test_run_rejects_polygon_with_point():
         run(RunArgs(access_selectors=[], lat=LAT, lon=LON, polygon=SQUARE), log=lambda *_: None)
     with pytest.raises(ValueError, match="point or a polygon"):
         run(RunArgs(access_selectors=[]), log=lambda *_: None)
+
+
+def test_bowtie_repair_is_noted():
+    bowtie = {"type": "Polygon", "coordinates": [[[LON, LAT], [LON + 0.02, LAT + 0.02], [LON + 0.02, LAT], [LON, LAT + 0.02], [LON, LAT]]]}
+    assert "repaired" in area.from_polygon(bowtie, 20000).note
+    assert area.from_polygon(SQUARE, 20000).note is None
+
+
+def test_nan_and_inf_radius_refused():
+    for bad in (float("nan"), float("inf"), -5):
+        with pytest.raises(ValueError, match="positive number"):
+            area.from_radius(0, 0, bad, 20000)
+
+
+def test_empty_polygon_path_is_an_error_not_a_crash(capsys):
+    from crownscout import cli
+    assert cli.main(["run", "--polygon", ""]) == 1
+    assert "crownscout: error" in capsys.readouterr().err
+
+
+def test_polygon_centroid_is_lonlat_ordered():
+    from crownscout.geo import xy_to_lonlat
+    cl = area.from_polygon(SQUARE, 20000)
+    lon0, lat0 = xy_to_lonlat(cl.geom.centroid.x, cl.geom.centroid.y)
+    assert lon0 == pytest.approx(LON + 0.01, abs=0.005) and lat0 == pytest.approx(LAT + 0.01, abs=0.005)
+
+
+def test_run_validates_arguments_before_creating_the_cache(tmp_path):
+    from crownscout.run import RunArgs, run
+    with pytest.raises(ValueError):
+        run(RunArgs(access_selectors=[], lat=LAT, lon=LON, polygon=SQUARE, cache_dir=str(tmp_path / "c")), log=lambda *_: None)
+    assert not (tmp_path / "c").exists()

@@ -7,6 +7,7 @@ the pipeline treats every study area the same way. Crown land stays the default 
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 from pyproj import Transformer
@@ -61,22 +62,25 @@ def from_polygon(geometry_lonlat: dict, max_hectares: float) -> Cluster:
         raise ValueError("study area polygon is empty")
     _check_in_ns(g)
     g = shp_transform(_proj, g)
-    if not g.is_valid:
-        g = g.buffer(0)
     note = None
+    if not g.is_valid:
+        before = g.area
+        g = g.buffer(0)
+        note = (f"polygon was self-intersecting and was repaired; area changed from "
+                f"{before / 10_000:.1f} to {g.area / 10_000:.1f} ha (a bowtie keeps only part of itself)")
     if isinstance(g, MultiPolygon):
         parts = sorted(g.geoms, key=lambda p: p.area, reverse=True)
         dropped = sum(p.area for p in parts[1:]) / 10_000
         g = parts[0]
-        note = f"MultiPolygon: kept the largest of {len(parts)} parts, dropped {dropped:.1f} ha"
+        note = "; ".join(filter(None, [note, f"MultiPolygon: kept the largest of {len(parts)} parts, dropped {dropped:.1f} ha"]))
     if not isinstance(g, Polygon) or g.is_empty:
         raise ValueError("study area polygon is degenerate (no area)")
     return _checked(Cluster(geom=g, parcels=[], snapped_m=0.0, kind="polygon", note=note), max_hectares)
 
 
 def from_radius(x: float, y: float, radius_m: float, max_hectares: float) -> Cluster:
-    if radius_m <= 0:
-        raise ValueError(f"radius must be positive, got {radius_m}")
+    if not (math.isfinite(radius_m) and radius_m > 0):
+        raise ValueError(f"radius must be a positive number, got {radius_m}")
     return _checked(Cluster(geom=Point(x, y).buffer(radius_m), parcels=[], snapped_m=0.0, kind="radius"), max_hectares)
 
 
