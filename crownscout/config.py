@@ -160,7 +160,7 @@ def validate(cfg: dict) -> None:
                 codes = f.get(key)
                 if not isinstance(codes, list) or not codes or not all(isinstance(c, str) and c for c in codes):
                     raise ValueError(f"{where}: a {t!r} factor needs a non-empty list of species codes in {key!r}, got {codes!r}")
-                if "full_at" in f and not (_num(f["full_at"]) and f["full_at"] > 0):
+                if t == "species" and "full_at" in f and not (_num(f["full_at"]) and f["full_at"] > 0):
                     raise ValueError(f"{where}.full_at must be a positive number, got {f['full_at']!r}")
         if sum(float(f.get("weight", 0)) for f in factors.values() if "bonus" not in f) <= 0:
             raise ValueError(f"[{sp}.factors] weights sum to zero")

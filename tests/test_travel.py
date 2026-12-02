@@ -132,3 +132,20 @@ def test_inputs_travel_factor_and_route_lines():
     lines = inp.route_lines()
     assert lines and all(geom.geom_type == "LineString" for geom, _ in lines)
     assert inp.factor(f) is not None and len(inp.route_lines()) == len(lines)     # cached, not recomputed
+
+
+def test_map_embeds_the_routes_layer_only_when_there_is_one(tmp_path):
+    import json
+    from crownscout import mapview
+    g = Grid(0, 0, 100, 100, 10)
+    fc = {"type": "FeatureCollection", "features": []}
+    layers = {"crown_cluster_outline": fc, "access": fc, "roads": fc, "spots": fc}
+    scores = {"deer": np.zeros(g.shape, "float32")}
+    def embedded(extra):
+        mapview.write(tmp_path, g, {**layers, **extra}, scores, {})
+        html = (tmp_path / "map.html").read_text()
+        data = html[html.index("const D = ") + len("const D = "):]
+        return json.loads(data[:data.index(";\nconst map")])["layers"]
+    assert "routes" not in embedded({})
+    routes = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {}, "geometry": {"type": "LineString", "coordinates": [[0, 0], [1, 1]]}}]}
+    assert embedded({"routes": routes})["routes"] == routes

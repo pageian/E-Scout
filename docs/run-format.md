@@ -50,7 +50,7 @@ A bonus factor shows `bonus` (its maximum points) instead of `weight`. `points` 
 points add up to `score` within rounding (each is rounded to 0.1), except for a cell whose score hit the cap of 100. Deer spots carry `tier`: `tier1`, `tier2` or `between`.
 
 ## Layers
-`crown_cluster` (parcels; empty for polygon and radius runs), `crown_cluster_outline` (the outline of the study area, whatever its kind), `access`, `roads`, `forest_stands`, `spots`.
+`crown_cluster` (parcels; empty for polygon and radius runs), `crown_cluster_outline` (the outline of the study area, whatever its kind), `access`, `roads`, `forest_stands`, `spots`, and `routes` (deer bedding-to-food lines, only when a travel factor is configured).
 
 ## Rasters
 `dem`, `chm`, `canopy_frac`, `slope_deg`, `loss_year` (calendar year, 0 = none),

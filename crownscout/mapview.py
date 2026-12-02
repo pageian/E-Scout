@@ -86,7 +86,7 @@ def write(out: Path, grid: Grid, layers: dict, scores: dict[str, np.ndarray], sp
         overlays[sp] = {"png": png, "bounds": _overlay(out / png, arr, grid)}
     data = {
         "overlays": overlays,
-        "layers": {k: layers[k] for k in ("crown_cluster_outline", "access", "roads", "spots")},
+        "layers": {k: layers[k] for k in ("crown_cluster_outline", "access", "roads", "spots", "routes") if k in layers},
     }
     (out / "map.html").write_text(TEMPLATE.replace("__DATA__", json.dumps(data)))
     return "map.html"
