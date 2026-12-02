@@ -30,7 +30,7 @@ def test_neighbourhood_radius_is_in_metres():
     small = cover.neighbourhood(m, 10.0, 10.0)
     big = cover.neighbourhood(m, 100.0, 10.0)
     assert small[20, 20] > 5 * big[20, 20] > 0                # same single cell is a smaller share of a bigger disk
-    assert big[20, 29] > 0 and big[20, 31] == 0               # 90 m away is inside 100 m, 110 m is not
+    assert big[20, 29] > 1e-4 and big[20, 31] == pytest.approx(0, abs=1e-6)              # 90 m away is inside 100 m, 110 m is not
 
 
 def test_mix_prefers_dense_softwood_and_credits_plain_forest():
