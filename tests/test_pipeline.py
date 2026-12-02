@@ -2,6 +2,7 @@
 No network: HTTP is replaced by small fakes."""
 
 import io
+from pathlib import Path
 import zipfile
 
 import numpy as np
@@ -561,3 +562,31 @@ def test_crown_error_object_is_a_runtime_error(tmp_path):
     cache = FakeCache(tmp_path, lambda u, p, k: Resp({"error": True, "message": "query timed out"}))
     with pytest.raises(RuntimeError, match="service error"):
         crown.fetch(cache, (-64.3, 44.8, -64.2, 44.9), wait_s=0)
+
+
+# -- housekeeping ----------------------------------------------------------------------------------
+
+def test_dds_key_env_override(tmp_path, monkeypatch):
+    seen = []
+
+    def handler(url, p, kw):
+        seen.append(p["tkey"])
+        return Resp(chunks=[b"not a zip"])
+
+    monkeypatch.delenv(lidar.DDS_KEY_ENV, raising=False)
+    assert lidar.dds_key() == lidar.DDS_KEY
+    for key in (None, "other-key"):
+        if key:
+            monkeypatch.setenv(lidar.DDS_KEY_ENV, key)
+        with pytest.raises(RuntimeError):
+            lidar.download(FakeCache(tmp_path, handler), "DEM", "s", 1)
+    assert seen == [lidar.DDS_KEY, "other-key"]
+
+
+def test_gitignore_data_dirs_are_anchored():
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    def ignored(p):
+        return subprocess.run(["git", "check-ignore", "-q", p], cwd=root).returncode == 0
+    assert ignored("data/x.geojson") and ignored("cache/a") and ignored("runs/r/manifest.json") and ignored("dist/x")
+    assert not ignored("app/lib/data/model.dart") and not ignored("backend/cache/store.py") and not ignored("client/dist/x.js")

@@ -7,6 +7,7 @@ ELEV_LIDAR_ELEVATION_UT83 "10K Derived Products" layer. Each download is a zip
 
 from __future__ import annotations
 
+import os
 import shutil
 import tempfile
 import zipfile
@@ -26,6 +27,11 @@ from . import arcgis
 DDS_URL = "https://nsgi.novascotia.ca/WSF_DDS/DDS.svc/DownloadFileByReference"
 # Public key embedded in the NSGI elevation data locator (js/config/config.js).
 DDS_KEY = "QMHwxM8b2cYjnVLG"
+DDS_KEY_ENV = "CROWNSCOUT_DDS_KEY"   # set this to use a different key without a code change
+
+
+def dds_key() -> str:
+    return os.environ.get(DDS_KEY_ENV) or DDS_KEY
 DATASET_IDS = {"DEM": "100", "CHM": "98", "DSM": "96", "RAW_DEM": "92", "HILL": "99"}
 
 
@@ -52,7 +58,7 @@ def download(cache: Cache, product: str, sheet: str, proj: int) -> Path:
     url = f"{DDS_URL}?DATASET_ID={DATASET_IDS[product]}&REF_ID={ref}"
     if cache.have_file(f"lidar_{product.lower()}", dest, url):
         return dest
-    r = cache.http_get(DDS_URL, {"tkey": DDS_KEY, "DATASET_ID": DATASET_IDS[product], "REF_ID": ref}, stream=True, timeout=600)
+    r = cache.http_get(DDS_URL, {"tkey": dds_key(), "DATASET_ID": DATASET_IDS[product], "REF_ID": ref}, stream=True, timeout=600)
     part = dest.with_suffix(".part")
     with tempfile.NamedTemporaryFile(suffix=".zip", dir=dest.parent, delete=False) as tmp:
         tmp_path = Path(tmp.name)
