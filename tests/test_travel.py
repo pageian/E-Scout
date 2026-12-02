@@ -109,3 +109,26 @@ def test_travel_config_validation():
     del t["max_route_m"]
     with pytest.raises(ValueError, match="max_route_m"):
         config.validate(cfg)
+
+
+def test_inputs_travel_factor_and_route_lines():
+    from shapely.geometry import LineString, box
+    from crownscout.factors import Inputs
+    g = Grid(0, 0, 400, 400, 10)                              # 40 x 40 cells
+    z = np.zeros(g.shape, "float32")
+    sw_stand = box(0, 0, 100, 400)                            # softwood bedding strip on the left
+    mast_stand = box(300, 0, 400, 400)                        # oak stand on the right
+    inp = Inputs(grid=g, dem=z, chm=z, canopy_frac=np.full(g.shape, 0.8, "float32"),
+                 loss_year=np.zeros(g.shape, "int16"),
+                 stands=[(sw_stand, {"SPECIES": "RS10"}), (mast_stand, {"SPECIES": "RO10"})],
+                 water=[], access=[LineString([(0, 0), (0, 400)])], cluster=box(*g.bounds),
+                 latest_loss_year=2024, haul_cfg={"flat_slope_deg": 6, "slope_penalty_per_deg": 0.25})
+    assert inp.route_lines() == []                            # nothing until the factor has been computed
+    cfg, _ = config.load(None)
+    f = dict(cfg["deer"]["factors"]["travel"])
+    f.update(bed_min_access_m=20, bed_spacing_m=30)           # lattice every 3 cells, so bedding columns 3, 6, 9 start routes
+    v = inp.factor(f)
+    assert v.shape == g.shape and v.max() > 0 and v[:, 5:25].sum() > 0 and v[:, 35:].sum() == 0
+    lines = inp.route_lines()
+    assert lines and all(geom.geom_type == "LineString" for geom, _ in lines)
+    assert inp.factor(f) is not None and len(inp.route_lines()) == len(lines)     # cached, not recomputed

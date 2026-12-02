@@ -8,7 +8,7 @@ in a run.
 runs/<run-id>/
   manifest.json        inputs, cluster, access, grid, scoring config used, cache entries used, caveats
   spots.json           {"deer": [...], "bear": [...]}  ranked spots with per-factor breakdown
-  layers/*.geojson     vectors, EPSG:4326 (RFC 7946); `routes` (bedding-to-food lines) is there when a travel factor is configured
+  layers/*.geojson     vectors, EPSG:4326 (RFC 7946); `routes` (deer bedding-to-food lines, shown in `map.html` as an off-by-default layer) is there when a travel factor is configured
   rasters/*.tif        EPSG:2961 GeoTIFF (deflate, 256 px tiles), one band
   map.html             static Leaflet view (convenience, optional)
   score_*.png          overlays used by map.html
