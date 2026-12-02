@@ -128,6 +128,10 @@ def validate(cfg: dict) -> None:
                     raise ValueError(f"{where}: a {t!r} factor needs {p!r}")
                 if not _num(f[p]):
                     raise ValueError(f"{where}.{p} must be a number, got {f[p]!r}")
+            if t == "funnel":
+                for k, v in f.items():
+                    if k.startswith("w_") and not (_num(v) and 0 <= v <= 1):
+                        raise ValueError(f"{where}.{k} must be a number from 0 to 1, got {v!r}")
             if t == "species":
                 codes = f.get("species")
                 if not isinstance(codes, list) or not codes or not all(isinstance(c, str) and c for c in codes):

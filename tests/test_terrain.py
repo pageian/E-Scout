@@ -73,7 +73,7 @@ def test_each_rim_branch_is_pinned_to_its_own_weight():
     dem = scarp()
     s = slope_of(dem)
     none = np.zeros(dem.shape, bool)
-    cell = (100, 95)                                       # flat ground 10 m below the scarp: a rim cell
+    cell = (100, 95)                                       # flat ground ~25 m below the scarp: a rim cell
 
     def at(**kw):
         return float(terrain.funnel(dem, s, none, RES, _only(p, **kw))[cell])
@@ -101,7 +101,16 @@ def test_draw_head_is_for_hollows_and_point_for_noses_with_real_tpi():
         s = slope_of(d)
         t = terrain.tpi(d, RES, p["tpi_radius_m"])
         r = terrain.rim(s, RES, p["steep_deg"], p["rim_max_deg"], p["rim_dist_m"])
-        assert any(ok(t[c], p[key]) for c in map(tuple, np.argwhere(r)))      # such rim cells exist on this ground
+        cells = [tuple(c) for c in np.argwhere(r) if ok(t[tuple(c)], p[key])]
+        assert cells                                                           # such rim cells exist on this ground
+        c = cells[0]
+        # and the funnel there is at least that part's weight (with only that part and the plain rim switched on)
+        w_key = "w_draw_head" if key == "draw_tpi" else "w_point"
+        only = _only(p, w_rim=0.1, **{w_key: 0.9})
+        f = terrain.funnel(d, s, np.zeros(d.shape, bool), RES, only)
+        assert f[c] == pytest.approx(0.9)
+        other = _only(p, w_rim=0.1, **{("w_point" if key == "draw_tpi" else "w_draw_head"): 0.9})
+        assert terrain.funnel(d, s, np.zeros(d.shape, bool), RES, other)[c] == pytest.approx(0.1)   # the other part does not fire here
 
 
 def test_saddle_found_on_a_saddle_surface_not_on_a_bowl():
@@ -210,6 +219,14 @@ def test_factor_dispatch_returns_a_unit_range_raster_and_uses_only_water_polygon
     assert inp.water_poly_mask.sum() > 0
     assert not inp.water_poly_mask[-1, :].any()          # the stream line at y=0 is not a water body
     assert inp.factor(cfg["deer"]["factors"]["funnel"]) is not None   # cached path
+
+
+@pytest.mark.parametrize("bad", [1.5, -0.1, "high"])
+def test_funnel_part_weights_must_be_between_0_and_1(bad):
+    cfg, _ = config.load(None)
+    cfg["deer"]["factors"]["funnel"]["w_saddle"] = bad
+    with pytest.raises(ValueError, match="w_saddle"):
+        config.validate(cfg)
 
 
 def test_default_config_lists_funnel_and_validates():
