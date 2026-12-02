@@ -6,7 +6,10 @@
 #
 # Each species has rule thresholds plus a table of factors. Every factor maps a
 # map cell to a value in [0, 1]; the species score is
-#   100 * sum(weight * value) / sum(weight)
+#   100 * sum(weight * value) / sum(weight)   (normal factors)
+#   + sum(bonus * value)                      (bonus factors), capped at 100
+# A factor has either `weight` or `bonus`. Use a bonus for a feature that only a small share of cells have
+# (a funnel): with a weight it would lower the score of every cell that lacks it.
 # Factor `type` picks the formula; the other keys are that formula's params.
 #
 # Factor types:
@@ -115,11 +118,9 @@ weight = 20
 
 [deer.factors.funnel]
 type = "funnel"
-# The funnel is non-zero on only ~9% of cells, so any weight lowers the score of the other ~91% (scores are
-# normalised by the weight sum). Measured on the calibration area, tier-1 eligible ground (score >= 55 within
-# 500 m of access) falls from 31% of cells with no funnel to 20% at weight 10 and 10% at weight 22; the
-# 55 / 70 thresholds were not retuned. Kept modest until the weights are validated in the field.
-weight = 10
+# The funnel is non-zero on only a few percent of cells, so it is a bonus: a funnel cell gets up to `bonus`
+# points on top of its normal score, and every other cell keeps the score it would have had without it.
+bonus = 10
 # Calibrated on one real area (Hwy 14, 1.5 km radius, 5 m grid; median slope 8 deg), aiming for each part to
 # flag a small, selective share of cells (rim ~7%, saddle ~1.5%) so the funnel discriminates. Check it on flatter
 # and steeper ground before trusting it. The slopes here are on the 5 m grid, smoother than 1 m LiDAR slopes.

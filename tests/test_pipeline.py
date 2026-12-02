@@ -13,7 +13,7 @@ from crownscout import access, cluster, config
 from crownscout.cache import Cache
 from crownscout.factors import Inputs
 from crownscout.geo import Grid, lonlat_to_xy
-from crownscout.score import SpeciesScore, bear_spots, deer_spots
+from crownscout.score import SpeciesScore, bear_spots, deer_spots, score_species
 from crownscout.sources import arcgis, crown, lidar
 
 LAT, LON = 44.87, -64.21
@@ -714,3 +714,72 @@ def test_coverage_gap_and_check():
     msg = lidar.coverage_warning(gap, [{"sheet": "B", "reason": "x"}])      # a warning, never an error
     assert "30.0% of the study area has no LiDAR DEM" in msg and "B" in msg
     assert lidar.coverage_gap(dem, np.zeros((10, 10), bool)) == 1.0       # empty study area: treat as no coverage
+
+
+# -- bonus factors --------------------------------------------------------------------------
+
+class StubInputs:
+    """score_species only needs a grid and a factor() that returns each factor's values."""
+    def __init__(self, values):
+        self.grid = Grid(0, 0, 40, 10, 10)
+        self._values = values
+
+    def factor(self, f):
+        return self._values[f["name"]]
+
+
+def _bonus_cfg(**over):
+    return {"deer": {"factors": {
+        "a": {"name": "a", "weight": 30}, "b": {"name": "b", "weight": 10},
+        "rare": {"name": "rare", "bonus": 10, **over}}}}
+
+
+def test_bonus_adds_points_and_does_not_lower_other_cells():
+    vals = {"a": np.array([[1, 1, 0.5, 1]], "float32"), "b": np.array([[1, 0, 0.5, 1]], "float32"),
+            "rare": np.array([[0, 0, 0, 1]], "float32")}
+    ss = score_species(StubInputs(vals), "deer", _bonus_cfg())
+    # base = 100 * (30a + 10b) / 40; the bonus factor is not in the divisor
+    assert ss.score[0].tolist() == pytest.approx([100, 75, 50, 100])        # last: 100 + 10 capped at 100
+    assert ss.weights == {"a": 30.0, "b": 10.0} and ss.bonuses == {"rare": 10.0}
+    vals["rare"] = np.array([[0, 0, 0, 0.5]], "float32")
+    no_bonus = score_species(StubInputs(vals), "deer", {"deer": {"factors": {k: v for k, v in _bonus_cfg()["deer"]["factors"].items() if k != "rare"}}})
+    with_bonus = score_species(StubInputs(vals), "deer", _bonus_cfg())
+    assert with_bonus.score[0, :3].tolist() == pytest.approx(no_bonus.score[0, :3].tolist())   # cells without it are untouched
+    assert (with_bonus.score >= no_bonus.score).all()
+
+
+def test_bonus_partial_value_and_cap():
+    vals = {"a": np.array([[0.5, 0, 0, 0]], "float32"), "b": np.zeros((1, 4), "float32"),
+            "rare": np.array([[0.5, 1, 0, 0]], "float32")}
+    ss = score_species(StubInputs(vals), "deer", _bonus_cfg())
+    assert ss.score[0, :2].tolist() == pytest.approx([100 * 15 / 40 + 5, 10])
+    assert ss.score.max() <= 100
+
+
+def test_bonus_spot_record_points_add_up():
+    inp = make_inputs()
+    ss = species_score(inp, {(50, 10): 90})
+    ss.factors["rare"] = np.full(inp.grid.shape, 0.5, "float32")
+    ss.bonuses["rare"] = 10.0
+    spots = deer_spots(inp, ss, deer_rules(rank="tier_order"))
+    f = spots[0]["factors"]
+    assert f["rare"] == {"value": 0.5, "bonus": 10.0, "points": 5.0}
+    assert f["f"]["weight"] == 1.0 and "bonus" not in f["f"]
+
+
+def test_bonus_config_validation():
+    cfg, _ = config.load(None)
+    assert "bonus" in cfg["deer"]["factors"]["funnel"] and "weight" not in cfg["deer"]["factors"]["funnel"]
+    config.validate(cfg)
+    for bad, msg in ((-1, "bonus must be"), (101, "bonus must be"), ("x", "bonus must be")):
+        cfg["deer"]["factors"]["funnel"]["bonus"] = bad
+        with pytest.raises(ValueError, match=msg):
+            config.validate(cfg)
+    cfg["deer"]["factors"]["funnel"]["bonus"] = 10
+    cfg["deer"]["factors"]["funnel"]["weight"] = 5
+    with pytest.raises(ValueError, match="either weight or bonus"):
+        config.validate(cfg)
+    del cfg["deer"]["factors"]["funnel"]["weight"]
+    cfg["deer"]["factors"] = {"funnel": cfg["deer"]["factors"]["funnel"]}     # only a bonus left: nothing to normalise by
+    with pytest.raises(ValueError, match="weights sum to zero"):
+        config.validate(cfg)

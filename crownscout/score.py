@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -15,18 +15,23 @@ class SpeciesScore:
     species: str
     score: np.ndarray                 # 0..100
     factors: dict[str, np.ndarray]    # name -> 0..1
-    weights: dict[str, float]
+    weights: dict[str, float]         # normal factors only
+    bonuses: dict[str, float] = field(default_factory=dict)   # bonus factors: points added on top, outside the weight sum
 
 
 def score_species(inp: Inputs, species: str, cfg: dict) -> SpeciesScore:
     fcfg = cfg[species]["factors"]
-    weights = {n: float(f["weight"]) for n, f in fcfg.items()}
+    weights = {n: float(f["weight"]) for n, f in fcfg.items() if "bonus" not in f}
+    bonuses = {n: float(f["bonus"]) for n, f in fcfg.items() if "bonus" in f}
     total = sum(weights.values())
     factors = {n: inp.factor(f) for n, f in fcfg.items()}
     acc = np.zeros(inp.grid.shape, dtype="float32")
-    for n, v in factors.items():
-        acc += weights[n] * v
-    return SpeciesScore(species, (100.0 * acc / total).astype("float32"), factors, weights)
+    for n, w in weights.items():
+        acc += w * factors[n]
+    score = 100.0 * acc / total
+    for n, pts in bonuses.items():              # a rare feature adds points; cells without it lose nothing
+        score += pts * factors[n]
+    return SpeciesScore(species, np.minimum(score, 100.0).astype("float32"), factors, weights, bonuses)
 
 
 def pick_spots(score: np.ndarray, eligible: np.ndarray, grid: Grid, n: int, min_sep_m: float,
@@ -63,8 +68,9 @@ def _spot_record(inp: Inputs, ss: SpeciesScore, r: int, c: int, sid: str) -> dic
     lon, lat = xy_to_lonlat(x, y)
     total_w = sum(ss.weights.values())
     factors = {
-        n: {"value": round(float(v[r, c]), 3), "weight": ss.weights[n],
-            "points": round(100 * ss.weights[n] * float(v[r, c]) / total_w, 1)}
+        n: {"value": round(float(v[r, c]), 3),
+            **({"bonus": ss.bonuses[n], "points": round(ss.bonuses[n] * float(v[r, c]), 1)} if n in ss.bonuses else
+               {"weight": ss.weights[n], "points": round(100 * ss.weights[n] * float(v[r, c]) / total_w, 1)})}
         for n, v in ss.factors.items()
     }
     ly = int(inp.loss_year[r, c])

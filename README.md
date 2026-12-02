@@ -74,7 +74,9 @@ it is deep-merged over the defaults, so it only needs the keys you change. The
 merged config is saved in each run's manifest.
 
 Each species score is `100 × Σ(weight × factor) / Σ(weight)`, where each factor
-is 0–1 per 5 m cell. Factor types: stand softwood fraction, stand species
+is 0–1 per 5 m cell. A factor can instead be a **bonus**: `bonus × factor` points are added on top (score capped at 100)
+and it is outside the weight sum, so a feature that few cells have (the funnel) lifts the cells that have it without
+lowering the rest. Factor types: stand softwood fraction, stand species
 fraction (mast: red oak, beech), LiDAR canopy cover, distance to recent cuts,
 slope, distance to water, and (deer) a terrain **funnel** from the LiDAR DEM: rims at the edge of steep
 ground, draw heads, points, benches, saddles and gaps between two lakes (`crownscout/terrain.py`, each part
