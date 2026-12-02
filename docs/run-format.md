@@ -8,7 +8,7 @@ in a run.
 runs/<run-id>/
   manifest.json        inputs, cluster, access, grid, scoring config used, cache entries used, caveats
   spots.json           {"deer": [...], "bear": [...]}  ranked spots with per-factor breakdown
-  layers/*.geojson     vectors, EPSG:4326 (RFC 7946)
+  layers/*.geojson     vectors, EPSG:4326 (RFC 7946); `routes` (deer bedding-to-food lines, shown in `map.html` as an off-by-default layer) is there when a travel factor is configured
   rasters/*.tif        EPSG:2961 GeoTIFF (deflate, 256 px tiles), one band
   map.html             static Leaflet view (convenience, optional)
   score_*.png          overlays used by map.html
@@ -47,10 +47,10 @@ Each spot:
 }
 ```
 A bonus factor shows `bonus` (its maximum points) instead of `weight`. `points` is the factor's contribution to the 0–100 score, so the factor
-points add up to `score` within rounding (each is rounded to 0.1). Deer spots carry `tier`: `tier1`, `tier2` or `between`.
+points add up to `score` within rounding (each is rounded to 0.1), except for a cell whose score hit the cap of 100. Deer spots carry `tier`: `tier1`, `tier2` or `between`.
 
 ## Layers
-`crown_cluster` (parcels; empty for polygon and radius runs), `crown_cluster_outline` (the outline of the study area, whatever its kind), `access`, `roads`, `forest_stands`, `spots`.
+`crown_cluster` (parcels; empty for polygon and radius runs), `crown_cluster_outline` (the outline of the study area, whatever its kind), `access`, `roads`, `forest_stands`, `spots`, and `routes` (deer bedding-to-food lines, only when a travel factor is configured).
 
 ## Rasters
 `dem`, `chm`, `canopy_frac`, `slope_deg`, `loss_year` (calendar year, 0 = none),

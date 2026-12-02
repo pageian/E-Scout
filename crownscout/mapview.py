@@ -63,6 +63,7 @@ const outline = L.geoJSON(D.layers.crown_cluster_outline, {style: {color: '#2a7'
 ov['Crown cluster'] = outline;
 ov['Access roads'] = L.geoJSON(D.layers.access, {style: {color: '#06f', weight: 3}}).addTo(map);
 ov['All roads'] = L.geoJSON(D.layers.roads, {style: {color: '#666', weight: 1, dashArray: '3'}});
+if (D.layers.routes) ov['Deer travel routes'] = L.geoJSON(D.layers.routes, {style: {color: '#a0a', weight: 2, opacity: 0.6}});
 const spots = L.geoJSON(D.layers.spots, {
   pointToLayer: (f, ll) => L.circleMarker(ll, {radius: 7, color: '#000', weight: 1, fillOpacity: 0.9,
       fillColor: f.properties.species === 'deer' ? '#c60' : '#222'})
@@ -85,7 +86,7 @@ def write(out: Path, grid: Grid, layers: dict, scores: dict[str, np.ndarray], sp
         overlays[sp] = {"png": png, "bounds": _overlay(out / png, arr, grid)}
     data = {
         "overlays": overlays,
-        "layers": {k: layers[k] for k in ("crown_cluster_outline", "access", "roads", "spots")},
+        "layers": {k: layers[k] for k in ("crown_cluster_outline", "access", "roads", "spots", "routes") if k in layers},
     }
     (out / "map.html").write_text(TEMPLATE.replace("__DATA__", json.dumps(data)))
     return "map.html"
