@@ -519,3 +519,45 @@ def test_missing_section_key_is_a_value_error():
 def test_default_config_is_valid():
     cfg, _ = config.load(None)
     config.validate(cfg)
+
+
+# -- crown: empty Socrata pages ------------------------------------------------------------------
+
+def _crown_rows(n):
+    return [{"dnr_id": str(i), "the_geom": mapping(box(0, 0, 1, 1))} for i in range(n)]
+
+
+def test_crown_empty_first_page_is_retried_then_used(tmp_path):
+    answers = [[], [], _crown_rows(3)]            # two empties, then the real answer
+    cache = FakeCache(tmp_path, lambda u, p, k: Resp(answers.pop(0)))
+    fc = crown.fetch(cache, (-64.3, 44.8, -64.2, 44.9), wait_s=0)
+    assert len(fc["features"]) == 3 and answers == []
+
+
+def test_crown_all_empty_raises_and_caches_nothing(tmp_path):
+    cache = FakeCache(tmp_path, lambda u, p, k: Resp([]))
+    with pytest.raises(RuntimeError, match="after 3 tries"):
+        crown.fetch(cache, (-64.3, 44.8, -64.2, 44.9), wait_s=0)
+    assert len(cache.calls) == 3
+    assert not list(tmp_path.rglob("*.geojson"))          # an unconfirmed empty result is never cached
+
+
+def test_crown_retry_count_is_configurable(tmp_path):
+    cache = FakeCache(tmp_path, lambda u, p, k: Resp([]))
+    with pytest.raises(RuntimeError, match="after 1 tries"):
+        crown.fetch(cache, (-64.3, 44.8, -64.2, 44.9), retries=0, wait_s=0)
+    assert len(cache.calls) == 1
+
+
+def test_crown_empty_later_page_is_the_normal_end(tmp_path, monkeypatch):
+    monkeypatch.setattr(crown, "PAGE", 2)
+    answers = [_crown_rows(2), []]                # a full page, then nothing: done, no retry
+    cache = FakeCache(tmp_path, lambda u, p, k: Resp(answers.pop(0)))
+    assert len(crown.fetch(cache, (-64.3, 44.8, -64.2, 44.9), wait_s=0)["features"]) == 2
+    assert len(cache.calls) == 2
+
+
+def test_crown_error_object_is_a_runtime_error(tmp_path):
+    cache = FakeCache(tmp_path, lambda u, p, k: Resp({"error": True, "message": "query timed out"}))
+    with pytest.raises(RuntimeError, match="service error"):
+        crown.fetch(cache, (-64.3, 44.8, -64.2, 44.9), wait_s=0)
