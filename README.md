@@ -41,7 +41,7 @@ crownscout run --point 44.874363,-64.212509 \
 | `--no-map` | skip `map.html` |
 
 Give exactly one of `--point` or `--polygon`. Polygon and radius areas are limited to `area.max_hectares`
-(20,000 ha by default) and must lie in Nova Scotia. They contain no Crown parcels, so the `crown_cluster` layer is empty.
+(20,000 ha by default) and `area.max_extent_m` (the study area's bounding box may be at most 20 km across by default, since a long thin shape needs as much LiDAR as its bounding box; the analysis grid adds a 2 km buffer on every side), and must lie in Nova Scotia. They contain no Crown parcels, so the `crown_cluster` layer is empty.
 
 If no access option is given, every NSRN road except tracks and driveways counts as access.
 

@@ -407,3 +407,57 @@ def test_run_validates_arguments_before_creating_the_cache(tmp_path):
     with pytest.raises(ValueError):
         run(RunArgs(access_selectors=[], lat=LAT, lon=LON, polygon=SQUARE, cache_dir=str(tmp_path / "c")), log=lambda *_: None)
     assert not (tmp_path / "c").exists()
+
+
+# -- study-area hardening ------------------------------------------------------------------------
+
+def test_long_thin_polygon_refused_by_extent_even_if_small_in_hectares():
+    thin = {"type": "Polygon", "coordinates": [_ring(-64.8, 44.8, -63.6, 44.801)]}   # ~95 km x 110 m
+    cl_ha = area.from_polygon(thin, max_hectares=1e9).hectares
+    assert cl_ha < 20000                         # would pass the hectare cap
+    with pytest.raises(ValueError, match="spans .* km"):
+        area.from_polygon(thin, max_hectares=20000, max_extent_m=20000)
+
+
+def test_radius_extent_limit():
+    with pytest.raises(ValueError, match="spans"):
+        area.from_radius(0, 0, 6000, max_hectares=1e9, max_extent_m=10000)
+
+
+@pytest.mark.parametrize("doc", [
+    [],                                                        # top level is a list
+    "polygon",
+    {"type": "Polygon", "coordinates": [[[LON, LAT]]]},        # ring too short for shapely
+    {"type": "Polygon", "coordinates": "nope"},
+    {"type": "Polygon"},
+    {"type": "FeatureCollection", "features": None},
+    {"type": "FeatureCollection", "features": ["x", 3, None]},
+    {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": "polygon"}]},
+    {"type": "Feature", "geometry": ["a"]},
+    {"type": "Feature"},
+])
+def test_odd_polygon_inputs_are_value_errors(tmp_path, doc):
+    f = tmp_path / "a.geojson"
+    f.write_text(json.dumps(doc))
+    with pytest.raises(ValueError):
+        area.from_polygon(area.load_polygon(f), 20000)
+
+
+def test_invalid_json_file_is_value_error_and_cli_exit_1(tmp_path, capsys):
+    from crownscout import cli
+    f = tmp_path / "a.geojson"
+    f.write_text("{not json")
+    with pytest.raises(ValueError):
+        area.load_polygon(f)
+    assert cli.main(["run", "--polygon", str(f)]) == 1
+    assert "crownscout: error" in capsys.readouterr().err
+
+
+def test_default_config_has_area_limits_and_validates_them(tmp_path, monkeypatch):
+    monkeypatch.delenv(config.ENV_VAR, raising=False)
+    cfg, _ = config.load(None)
+    assert cfg["area"]["max_hectares"] > 0 and cfg["area"]["max_extent_m"] > 0
+    f = tmp_path / "s.toml"
+    f.write_text("[area]\nmax_extent_m = 0\n")
+    with pytest.raises(ValueError, match="area.max_extent_m"):
+        config.load(f)
