@@ -20,6 +20,8 @@ class Cluster:
     geom: BaseGeometry  # union of cluster parcels, clipped to the search radius (WORK_CRS)
     parcels: list[tuple[BaseGeometry, dict]]  # unclipped parcel geometries + attributes
     snapped_m: float  # distance the point was moved to reach Crown land (0 if on it)
+    kind: str = "crown"  # "crown" | "polygon" | "radius" (see area.py)
+    note: str | None = None  # anything the user should know about how the area was derived
 
     @property
     def hectares(self) -> float:

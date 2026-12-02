@@ -22,9 +22,11 @@ runs/<run-id>/
 | key | meaning |
 |---|---|
 | `format_version` | `1` |
-| `inputs.point` | `--point` as given |
+| `inputs.point` | `--point` as given; `null` for a polygon run |
+| `inputs.radius_m` | `--radius-m` as given, else `null` |
+| `study_area` | `kind` (`crown`, `polygon` or `radius`), `hectares`, `note` (e.g. a MultiPolygon part was dropped), `centroid`, and the `geometry` (GeoJSON, EPSG:4326) |
 | `inputs.access_selectors` | `near:LAT,LON`, `route:N`, `class:XX`; empty = default road set |
-| `cluster` | parcel count, hectares (clipped to search radius), PGPI ids, how far the point was snapped |
+| `cluster` | parcel count, hectares (clipped to search radius), PGPI ids, how far the point was snapped. Zero parcels for a polygon or radius run |
 | `access` | what each selector matched |
 | `grid` | CRS, resolution, bounds, size |
 | `scoring.config` | the full, merged scoring config used; `override_file` if one was applied |
@@ -47,7 +49,7 @@ Each spot:
 points add up to `score` within rounding (each is rounded to 0.1). Deer spots carry `tier`: `tier1`, `tier2` or `between`.
 
 ## Layers
-`crown_cluster` (parcels), `crown_cluster_outline`, `access`, `roads`, `forest_stands`, `spots`.
+`crown_cluster` (parcels; empty for polygon and radius runs), `crown_cluster_outline` (the outline of the study area, whatever its kind), `access`, `roads`, `forest_stands`, `spots`.
 
 ## Rasters
 `dem`, `chm`, `canopy_frac`, `slope_deg`, `loss_year` (calendar year, 0 = none),

@@ -277,3 +277,101 @@ def test_cli_turns_network_errors_into_exit_1(monkeypatch, capsys):
     monkeypatch.setattr(run_mod, "run", boom)
     assert cli.main(["run", "--point", f"{LAT},{LON}"]) == 1
     assert "no network" in capsys.readouterr().err
+
+
+# -- study areas: polygon and radius ----------------------------------------------------------
+
+import json
+
+from crownscout import area
+
+
+def _ring(w, s, e, n):
+    return [[w, s], [e, s], [e, n], [w, n], [w, s]]
+
+
+SQUARE = {"type": "Polygon", "coordinates": [_ring(LON, LAT, LON + 0.02, LAT + 0.02)]}   # ~ 2 km square
+
+
+def test_polygon_area_is_projected_and_has_no_parcels():
+    cl = area.from_polygon(SQUARE, max_hectares=20000)
+    assert cl.kind == "polygon" and cl.parcels == [] and cl.snapped_m == 0
+    assert 300 < cl.hectares < 400          # ~1.6 km x 2.2 km
+
+
+def test_polygon_over_max_hectares_refused():
+    with pytest.raises(ValueError, match="over the"):
+        area.from_polygon(SQUARE, max_hectares=100)
+
+
+def test_polygon_outside_nova_scotia_refused_and_hints_at_lonlat():
+    swapped = {"type": "Polygon", "coordinates": [_ring(LAT, LON, LAT + 0.02, LON + 0.02)]}   # lat,lon by mistake
+    with pytest.raises(ValueError, match="not in Nova Scotia"):
+        area.from_polygon(swapped, 20000)
+
+
+def test_multipolygon_keeps_largest_part_and_says_so():
+    big = _ring(LON, LAT, LON + 0.02, LAT + 0.02)
+    small = _ring(LON + 0.1, LAT, LON + 0.11, LAT + 0.01)
+    cl = area.from_polygon({"type": "MultiPolygon", "coordinates": [[big], [small]]}, 20000)
+    assert cl.geom.geom_type == "Polygon"
+    assert "kept the largest of 2 parts" in cl.note
+
+
+def test_self_intersecting_polygon_is_repaired():
+    bowtie = {"type": "Polygon", "coordinates": [[[LON, LAT], [LON + 0.02, LAT + 0.02], [LON + 0.02, LAT], [LON, LAT + 0.02], [LON, LAT]]]}
+    cl = area.from_polygon(bowtie, 20000)
+    assert cl.geom.is_valid and cl.hectares > 0
+
+
+def test_radius_area():
+    x, y = lonlat_to_xy(LON, LAT)
+    cl = area.from_radius(x, y, 1000, 20000)
+    assert cl.kind == "radius"
+    assert cl.hectares == pytest.approx(314, rel=0.02)
+    with pytest.raises(ValueError):
+        area.from_radius(x, y, 0, 20000)
+    with pytest.raises(ValueError, match="over the"):
+        area.from_radius(x, y, 10000, 20000)
+
+
+@pytest.mark.parametrize("doc", [
+    {"type": "Polygon", "coordinates": SQUARE["coordinates"]},
+    {"type": "Feature", "properties": {}, "geometry": SQUARE},
+    {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {}, "geometry": SQUARE}]},
+])
+def test_load_polygon_accepts_geometry_feature_and_collection(tmp_path, doc):
+    f = tmp_path / "a.geojson"
+    f.write_text(json.dumps(doc))
+    assert area.load_polygon(f)["type"] == "Polygon"
+
+
+@pytest.mark.parametrize("doc", [
+    {"type": "Point", "coordinates": [LON, LAT]},
+    {"type": "FeatureCollection", "features": []},
+    {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": SQUARE}, {"type": "Feature", "geometry": SQUARE}]},
+])
+def test_load_polygon_rejects_other_shapes(tmp_path, doc):
+    f = tmp_path / "a.geojson"
+    f.write_text(json.dumps(doc))
+    with pytest.raises(ValueError):
+        area.load_polygon(f)
+
+
+def test_cli_point_xor_polygon(capsys, tmp_path):
+    from crownscout import cli
+    assert cli.main(["run"]) == 1
+    assert "exactly one of --point or --polygon" in capsys.readouterr().err
+    f = tmp_path / "a.geojson"
+    f.write_text(json.dumps(SQUARE))
+    assert cli.main(["run", "--point", f"{LAT},{LON}", "--polygon", str(f)]) == 1
+    assert cli.main(["run", "--polygon", str(f), "--radius-m", "500"]) == 1
+    assert "--radius-m goes with --point" in capsys.readouterr().err
+
+
+def test_run_rejects_polygon_with_point():
+    from crownscout.run import RunArgs, run
+    with pytest.raises(ValueError, match="takes no point"):
+        run(RunArgs(access_selectors=[], lat=LAT, lon=LON, polygon=SQUARE), log=lambda *_: None)
+    with pytest.raises(ValueError, match="point or a polygon"):
+        run(RunArgs(access_selectors=[]), log=lambda *_: None)

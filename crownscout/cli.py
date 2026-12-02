@@ -16,13 +16,22 @@ from .geo import parse_latlon
 def _run(ns: argparse.Namespace) -> int:
     from .run import RunArgs, run
 
-    lat, lon = parse_latlon(ns.point)
+    if (ns.point is None) == (ns.polygon is None):
+        raise ValueError("give exactly one of --point or --polygon")
+    if ns.radius_m is not None and ns.point is None:
+        raise ValueError("--radius-m goes with --point")
+    lat = lon = polygon = None
+    if ns.polygon:
+        from .area import load_polygon
+        polygon = load_polygon(ns.polygon)
+    else:
+        lat, lon = parse_latlon(ns.point)
     selectors = [f"near:{p}" for p in ns.access_road_near] + list(ns.only_access)
     for s in selectors:
         if s.startswith("near:"):
             parse_latlon(s[5:])
     out = run(RunArgs(
-        lat=lat, lon=lon, access_selectors=selectors, out_dir=Path(ns.out), cache_dir=ns.cache_dir,
+        lat=lat, lon=lon, polygon=polygon, radius_m=ns.radius_m, access_selectors=selectors, out_dir=Path(ns.out), cache_dir=ns.cache_dir,
         scoring=ns.scoring, refresh=ns.refresh, run_id=ns.run_id, write_map=not ns.no_map,
     ))
     print(out)
@@ -34,8 +43,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    r = sub.add_parser("run", help="run the full pipeline for a point")
-    r.add_argument("--point", required=True, metavar="LAT,LON", help="a point on (or within 500 m of) Crown land")
+    r = sub.add_parser("run", help="run the full pipeline for a point or a polygon")
+    r.add_argument("--point", metavar="LAT,LON",
+                   help="a point on (or within 500 m of) Crown land; the study area is the Crown block around it")
+    r.add_argument("--polygon", metavar="FILE",
+                   help="GeoJSON file with one Polygon (lon,lat); the study area is that polygon, Crown or private land")
+    r.add_argument("--radius-m", type=float, metavar="M",
+                   help="with --point: use a circle of this radius as the study area instead of the Crown block")
     r.add_argument("--access-road-near", action="append", default=[], metavar="LAT,LON",
                    help="use the road nearest this point as access (repeatable); same as --only-access near:LAT,LON")
     r.add_argument("--only-access", action="append", default=[], metavar="SEL",
