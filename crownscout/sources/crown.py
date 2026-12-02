@@ -30,8 +30,11 @@ def fetch(cache: Cache, bbox_lonlat: tuple[float, float, float, float]) -> dict:
             ).json()
             for r in rows:
                 geom = r.pop("the_geom", None)
-                if geom:
-                    feats.append({"type": "Feature", "geometry": geom, "properties": r})
+                if not geom:
+                    # the query is a spatial intersect on the_geom, so a row without one is unexpected;
+                    # dropping it would silently change the cluster
+                    raise RuntimeError(f"Crown parcel {r.get('dnr_id')!r} has no geometry")
+                feats.append({"type": "Feature", "geometry": geom, "properties": r})
             if len(rows) < PAGE:
                 break
             offset += PAGE

@@ -47,6 +47,9 @@ def fetch(cache: Cache, name: str, bounds: tuple[float, float, float, float], pa
 
     def _fetch() -> dict:
         feats, offset = [], 0
+        # Page until the server's own count is reached, not until a short page: a server
+        # that caps maxRecordCount below `page` returns short pages without a transfer-limit flag.
+        total = None
         while True:
             d = cache.http_get(
                 f"{url}/query",
@@ -67,19 +70,20 @@ def fetch(cache: Cache, name: str, bounds: tuple[float, float, float, float], pa
             if "error" in d:
                 raise RuntimeError(f"{url}: {d['error']}")
             batch = d.get("features", [])
-            if not batch and offset == 0:
-                # some services return an empty first page when paginated; confirm with a count
-                n = cache.http_get(f"{url}/query", {
+            if total is None:
+                total = cache.http_get(f"{url}/query", {
                     "geometry": ",".join(map(str, b)), "geometryType": "esriGeometryEnvelope", "inSR": EPSG,
                     "spatialRel": "esriSpatialRelIntersects", "returnCountOnly": "true", "f": "json",
                 }).json().get("count", 0)
-                if n:
-                    raise RuntimeError(f"{url}: paginated query returned 0 of {n} features")
-            feats.extend(batch)
-            more = d.get("exceededTransferLimit") or d.get("properties", {}).get("exceededTransferLimit")
-            if not batch or (not more and len(batch) < page):
+            if not batch:
+                if offset == 0 and total:
+                    # some services return an empty first page when paginated
+                    raise RuntimeError(f"{url}: paginated query returned 0 of {total} features")
                 break
+            feats.extend(batch)
             offset += len(batch)
+            if offset >= total:
+                break
         return {"type": "FeatureCollection", "features": feats}
 
     key = Cache.key(svc, lid, b)

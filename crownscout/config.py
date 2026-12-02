@@ -45,8 +45,10 @@ def validate(cfg: dict) -> None:
     if deer.get("rank", "tier_order") not in ("tier_order", "score"):
         raise ValueError(f"deer.rank must be 'tier_order' or 'score', got {deer.get('rank')!r}")
     order = deer.get("tier_order", ["tier1", "between", "tier2"])
-    if sorted(order) != sorted(set(order)) or not set(order) <= {"tier1", "between", "tier2"}:
-        raise ValueError(f"deer.tier_order must list tiers from tier1/between/tier2 once each, got {order!r}")
+    if not order or len(order) != len(set(order)) or not set(order) <= {"tier1", "between", "tier2"}:
+        raise ValueError(
+            "deer.tier_order must be a non-empty list of tier1/between/tier2, each at most once "
+            f"(a tier left out is never picked), got {order!r}")
     for sp in ("deer", "bear"):
         factors = cfg.get(sp, {}).get("factors", {})
         if not factors:

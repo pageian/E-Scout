@@ -44,7 +44,7 @@ Each spot:
 }
 ```
 `points` is the factor's contribution to the 0–100 score, so the factor
-points add up to `score`. Deer spots carry `tier`: `tier1`, `tier2` or `between`.
+points add up to `score` within rounding (each is rounded to 0.1). Deer spots carry `tier`: `tier1`, `tier2` or `between`.
 
 ## Layers
 `crown_cluster` (parcels), `crown_cluster_outline`, `access`, `roads`, `forest_stands`, `spots`.

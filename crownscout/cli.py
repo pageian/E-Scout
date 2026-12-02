@@ -6,6 +6,9 @@ import argparse
 import sys
 from pathlib import Path
 
+import requests
+from rasterio.errors import RasterioError
+
 from . import __version__
 from .geo import parse_latlon
 
@@ -49,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     ns = p.parse_args(argv)
     try:
         return ns.func(ns)
-    except (ValueError, RuntimeError) as e:
+    except (ValueError, RuntimeError, OSError, requests.RequestException, RasterioError) as e:
         print(f"crownscout: error: {e}", file=sys.stderr)
         return 1
 

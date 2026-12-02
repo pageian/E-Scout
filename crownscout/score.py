@@ -100,7 +100,8 @@ def deer_spots(inp: Inputs, ss: SpeciesScore, rules: dict) -> list[dict]:
     out = []
     for i, (r, c) in enumerate(picks, 1):
         rec = _spot_record(inp, ss, r, c, f"D{i}")
-        rec["tier"] = "tier1" if t1[r, c] else "tier2" if t2[r, c] else "between"
+        # the masks are disjoint (access distance bands), so exactly one matches
+        rec["tier"] = next(t for t in TIERS if masks[t][r, c])
         out.append(rec)
     return out
 

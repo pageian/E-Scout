@@ -1,0 +1,279 @@
+"""Tests for spot picking, access selection, cluster finding, and the fetchers' failure paths.
+No network: HTTP is replaced by small fakes."""
+
+import io
+import zipfile
+
+import numpy as np
+import pytest
+from shapely.geometry import LineString, Point, box, mapping
+
+from crownscout import access, cluster, config
+from crownscout.cache import Cache
+from crownscout.factors import Inputs
+from crownscout.geo import Grid, lonlat_to_xy
+from crownscout.score import SpeciesScore, bear_spots, deer_spots
+from crownscout.sources import arcgis, crown, lidar
+
+LAT, LON = 44.87, -64.21
+
+
+# -- spot picking on deer_spots / bear_spots ------------------------------------------------
+
+def make_inputs(grid=None):
+    g = grid or Grid(0, 0, 3000, 1000, 10)          # 100 x 300 cells, access along x = 0
+    z = np.zeros(g.shape, dtype="float32")
+    cfg, _ = config.load(None)
+    return Inputs(
+        grid=g, dem=z, chm=z, canopy_frac=z, loss_year=np.zeros(g.shape, dtype="int16"),
+        stands=[], water=[], access=[LineString([(0, 0), (0, 1000)])],
+        cluster=box(*g.bounds), latest_loss_year=2024, haul_cfg=cfg["haul"],
+    )
+
+
+def species_score(inp, cells):
+    s = np.zeros(inp.grid.shape, dtype="float32")
+    for (r, c), v in cells.items():
+        s[r, c] = v
+    return SpeciesScore("deer", s, {"f": np.ones(inp.grid.shape, dtype="float32")}, {"f": 1.0})
+
+
+def deer_rules(**over):
+    cfg, _ = config.load(None)
+    return {**cfg["deer"], **over}
+
+
+# col 10 -> ~100 m from access (tier1), col 100 -> 1 km (between), col 200 -> 2 km (tier2)
+CELLS = {(50, 10): 90, (50, 100): 65, (50, 200): 80}
+
+
+def test_deer_spots_tier_order_labels_and_order():
+    inp = make_inputs()
+    spots = deer_spots(inp, species_score(inp, CELLS), deer_rules(rank="tier_order"))
+    assert [s["tier"] for s in spots] == ["tier1", "between", "tier2"]
+    assert [s["id"] for s in spots] == ["D1", "D2", "D3"]
+
+
+def test_deer_spots_score_rank_ignores_tier_order():
+    inp = make_inputs()
+    spots = deer_spots(inp, species_score(inp, CELLS), deer_rules(rank="score"))
+    assert [s["score"] for s in spots] == [90.0, 80.0, 65.0]
+    assert [s["tier"] for s in spots] == ["tier1", "tier2", "between"]
+
+
+def test_deer_spots_omitted_tier_is_never_picked():
+    inp = make_inputs()
+    spots = deer_spots(inp, species_score(inp, CELLS), deer_rules(rank="tier_order", tier_order=["tier2", "tier1"]))
+    assert [s["tier"] for s in spots] == ["tier2", "tier1"]
+
+
+def test_deer_spots_below_score_threshold_not_eligible():
+    inp = make_inputs()
+    spots = deer_spots(inp, species_score(inp, {(50, 10): 54}), deer_rules())
+    assert spots == []
+
+
+def test_bear_spots_haul_cutoff_and_score_floor():
+    inp = make_inputs()
+    cfg, _ = config.load(None)
+    rules = {**cfg["bear"], "min_score": 50}
+    cells = {(50, 20): 80, (50, 250): 95}            # 200 m (ok) and 2.5 km (beyond max_haul_m)
+    ss = species_score(inp, cells)
+    ss.species = "bear"
+    spots = bear_spots(inp, ss, rules)
+    assert [s["id"] for s in spots] == ["B1"]
+    assert spots[0]["score"] == 80.0
+
+
+@pytest.mark.parametrize("order", [[], ["tier1", "tier1"], ["tier3"]])
+def test_tier_order_contract(tmp_path, order):
+    f = tmp_path / "s.toml"
+    f.write_text(f"[deer]\ntier_order = {order!r}\n".replace("'", '"'))
+    with pytest.raises(ValueError):
+        config.load(f)
+
+
+def test_tier_order_may_omit_tiers(tmp_path):
+    f = tmp_path / "s.toml"
+    f.write_text('[deer]\ntier_order = ["tier1"]\n')
+    cfg, _ = config.load(f)
+    assert cfg["deer"]["tier_order"] == ["tier1"]
+
+
+# -- access.select --------------------------------------------------------------------------
+
+def _road(coords, **props):
+    return (LineString(coords), {"ROADCLASS": "DW", "STREET": "", "RTE_NO": None, **props})
+
+
+def test_access_near_grows_along_same_class_and_name():
+    x, y = lonlat_to_xy(LON, LAT)
+    roads = [
+        _road([(x, y), (x + 100, y)]),
+        _road([(x + 100, y), (x + 200, y)]),                 # connected, same class: included
+        _road([(x + 200, y), (x + 300, y)], ROADCLASS="TK"),  # connected, other class: excluded
+        _road([(x, y + 5000), (x + 100, y + 5000)]),          # same class, not connected: excluded
+    ]
+    got, report = access.select(roads, [f"near:{LAT},{LON}"], [], tol=1.0)
+    assert len(got) == 2
+    assert report[0]["segments"] == 2 and report[0]["snap_m"] == 0.0
+
+
+def test_access_default_excludes_classes():
+    roads = [_road([(0, 0), (1, 0)]), _road([(0, 1), (1, 1)], ROADCLASS="TK")]
+    got, report = access.select(roads, [], ["TK"], tol=1.0)
+    assert len(got) == 1 and report[0]["selector"] == "default"
+
+
+def test_access_route_and_class_selectors():
+    roads = [_road([(0, 0), (1, 0)], RTE_NO=14, ROADCLASS="AR"), _road([(0, 1), (1, 1)])]
+    assert len(access.select(roads, ["route:14"], [], 1.0)[0]) == 1
+    assert len(access.select(roads, ["class:dw"], [], 1.0)[0]) == 1
+
+
+def test_access_unknown_selector_and_no_match():
+    roads = [_road([(0, 0), (1, 0)])]
+    with pytest.raises(ValueError):
+        access.select(roads, ["bogus:1"], [], 1.0)
+    with pytest.raises(RuntimeError):
+        access.select(roads, ["route:99"], [], 1.0)
+
+
+# -- cluster.find ---------------------------------------------------------------------------
+
+def _parcel(dlon, dlat, size=0.005):
+    w, s = LON + dlon, LAT + dlat
+    return {"type": "Feature", "geometry": mapping(box(w, s, w + size, s + size)), "properties": {"dnr_id": f"{dlon}{dlat}"}}
+
+
+def test_cluster_groups_parcels_within_gap_and_drops_far_ones():
+    x, y = lonlat_to_xy(LON + 0.001, LAT + 0.001)
+    fc = {"features": [
+        _parcel(0, 0),             # contains the point
+        _parcel(0.0052, 0),        # ~40 m east of the first: within a 100 m gap
+        _parcel(0.2, 0),           # far away
+    ]}
+    cl = cluster.find(fc, x, y, search_radius_m=5000, gap_m=100, snap_m=500)
+    assert len(cl.parcels) == 2
+    assert cl.snapped_m == 0
+    assert cl.hectares > 0
+
+
+def test_cluster_snap_limit_and_empty():
+    x, y = lonlat_to_xy(LON, LAT)
+    with pytest.raises(RuntimeError, match="No Crown land"):
+        cluster.find({"features": []}, x, y, 1000, 100, 500)
+    far = {"features": [_parcel(0.1, 0.1)]}
+    with pytest.raises(RuntimeError, match="nearest Crown parcel"):
+        cluster.find(far, x, y, 1000, 100, 500)
+
+
+# -- fetchers, with fake HTTP ---------------------------------------------------------------
+
+class Resp:
+    def __init__(self, payload=None, chunks=()):
+        self._p, self._chunks = payload, chunks
+
+    def json(self):
+        return self._p
+
+    def iter_content(self, n):
+        return iter(self._chunks)
+
+
+class FakeCache(Cache):
+    def __init__(self, root, handler):
+        super().__init__(root)
+        self.handler, self.calls = handler, []
+
+    def http_get(self, url, params=None, **kw):
+        self.calls.append(params)
+        return self.handler(url, params or {}, kw)
+
+
+def _feat(i):
+    return {"type": "Feature", "geometry": None, "properties": {"OBJECTID": i}}
+
+
+def test_arcgis_pages_past_a_server_cap_below_page_size(tmp_path):
+    """Server returns 10 per page, never sets exceededTransferLimit; all 25 must still arrive."""
+    total, cap = 25, 10
+
+    def handler(url, p, kw):
+        if p.get("returnCountOnly"):
+            return Resp({"count": total})
+        off = p["resultOffset"]
+        return Resp({"features": [_feat(i) for i in range(off, min(off + cap, total))]})
+
+    fc = arcgis.fetch(FakeCache(tmp_path, handler), "roads", (0, 0, 1000, 1000), page=1000)
+    assert [f["properties"]["OBJECTID"] for f in fc["features"]] == list(range(total))
+
+
+def test_arcgis_empty_first_page_with_nonzero_count_fails(tmp_path):
+    def handler(url, p, kw):
+        return Resp({"count": 7}) if p.get("returnCountOnly") else Resp({"features": []})
+
+    with pytest.raises(RuntimeError, match="0 of 7"):
+        arcgis.fetch(FakeCache(tmp_path, handler), "roads", (0, 0, 1000, 1000))
+
+
+def test_arcgis_genuinely_empty_area_is_fine(tmp_path):
+    def handler(url, p, kw):
+        return Resp({"count": 0}) if p.get("returnCountOnly") else Resp({"features": []})
+
+    assert arcgis.fetch(FakeCache(tmp_path, handler), "roads", (0, 0, 1000, 1000))["features"] == []
+
+
+def test_crown_row_without_geometry_fails_loudly(tmp_path):
+    rows = [{"dnr_id": "1", "the_geom": mapping(box(0, 0, 1, 1))}, {"dnr_id": "2"}]
+    with pytest.raises(RuntimeError, match="no geometry"):
+        crown.fetch(FakeCache(tmp_path, lambda u, p, k: Resp(rows)), (-64.3, 44.8, -64.2, 44.9))
+
+
+def test_crown_keeps_all_rows_with_geometry(tmp_path):
+    rows = [{"dnr_id": str(i), "the_geom": mapping(box(0, 0, 1, 1))} for i in range(3)]
+    fc = crown.fetch(FakeCache(tmp_path, lambda u, p, k: Resp(rows)), (-64.3, 44.8, -64.2, 44.9))
+    assert len(fc["features"]) == 3
+
+
+def _zip_bytes(names):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        for n in names:
+            z.writestr(n, b"x")
+    return b.getvalue()
+
+
+@pytest.mark.parametrize("payload,msg", [(b"not a zip at all", "not a valid zip"), (_zip_bytes(["readme.txt"]), "no .tif")])
+def test_lidar_bad_download_raises_runtime_error_and_leaves_no_files(tmp_path, payload, msg):
+    cache = FakeCache(tmp_path, lambda u, p, k: Resp(chunks=[payload]))
+    with pytest.raises(RuntimeError, match=msg):
+        lidar.download(cache, "DEM", "sheet", 1)
+    assert list((tmp_path / "lidar" / "dem").iterdir()) == []
+
+
+def test_lidar_download_failure_midstream_cleans_temp(tmp_path):
+    def chunks():
+        yield b"abc"
+        raise OSError("connection reset")
+
+    class R(Resp):
+        def iter_content(self, n):
+            return chunks()
+
+    cache = FakeCache(tmp_path, lambda u, p, k: R())
+    with pytest.raises(OSError):
+        lidar.download(cache, "DEM", "sheet", 1)
+    assert list((tmp_path / "lidar" / "dem").iterdir()) == []
+
+
+def test_cli_turns_network_errors_into_exit_1(monkeypatch, capsys):
+    import requests
+    from crownscout import cli, run as run_mod
+
+    def boom(args):
+        raise requests.ConnectionError("no network")
+
+    monkeypatch.setattr(run_mod, "run", boom)
+    assert cli.main(["run", "--point", f"{LAT},{LON}"]) == 1
+    assert "no network" in capsys.readouterr().err

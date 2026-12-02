@@ -158,7 +158,6 @@ def run(a: RunArgs, log=print) -> Path:
     spots = {"deer": d_spots, "bear": b_spots}
     (out / "spots.json").write_text(json.dumps(spots, indent=2))
 
-    plon, plat = xy_to_lonlat(x, y)
     manifest = {
         "format_version": 1,
         "crownscout_version": __version__,

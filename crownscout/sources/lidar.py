@@ -53,18 +53,26 @@ def download(cache: Cache, product: str, sheet: str, proj: int) -> Path:
     if cache.have_file(f"lidar_{product.lower()}", dest, url):
         return dest
     r = cache.http_get(DDS_URL, {"tkey": DDS_KEY, "DATASET_ID": DATASET_IDS[product], "REF_ID": ref}, stream=True, timeout=600)
+    part = dest.with_suffix(".part")
     with tempfile.NamedTemporaryFile(suffix=".zip", dir=dest.parent, delete=False) as tmp:
-        for chunk in r.iter_content(1 << 20):
-            tmp.write(chunk)
         tmp_path = Path(tmp.name)
     try:
-        with zipfile.ZipFile(tmp_path) as z:
-            member = next(n for n in z.namelist() if n.lower().endswith(".tif"))
-            with z.open(member) as src, open(dest.with_suffix(".part"), "wb") as out:
-                shutil.copyfileobj(src, out, 1 << 20)
-        dest.with_suffix(".part").replace(dest)
+        with open(tmp_path, "wb") as f:
+            for chunk in r.iter_content(1 << 20):
+                f.write(chunk)
+        try:
+            with zipfile.ZipFile(tmp_path) as z:
+                member = next((n for n in z.namelist() if n.lower().endswith(".tif")), None)
+                if member is None:
+                    raise RuntimeError(f"LiDAR {product} download for {ref} has no .tif in it")
+                with z.open(member) as src, open(part, "wb") as out:
+                    shutil.copyfileobj(src, out, 1 << 20)
+        except zipfile.BadZipFile as e:
+            raise RuntimeError(f"LiDAR {product} download for {ref} is not a valid zip: {e}") from e
+        part.replace(dest)
     finally:
         tmp_path.unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
     cache.mark_file(f"lidar_{product.lower()}", dest, url)
     return dest
 

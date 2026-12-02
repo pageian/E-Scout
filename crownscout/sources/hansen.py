@@ -42,7 +42,7 @@ def load(cache: Cache, grid: Grid, version: str) -> np.ndarray:
     if tile != tile_name(w, s) or tile != tile_name(e, n):
         raise RuntimeError("Area spans two Hansen tiles; not supported yet")
     url = tile_url(version, tile)
-    key = Cache.key(round(w, 3), round(s, 3), round(e, 3), round(n, 3))
+    key = Cache.key(round(w, 6), round(s, 6), round(e, 6), round(n, 6))
     dest = cache.path("hansen", version, tile, f"{key}.tif")
     if not cache.have_file("hansen_lossyear", dest, url):
         with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="4", GDAL_HTTP_RETRY_DELAY="2"):
